@@ -496,3 +496,33 @@ payload = bootstrap + alphanum_encoder(sc, 3)
 **Key insight:** Alphanumeric-only decoders typically need `rax` to point at (or a fixed offset before) the payload. If the harness zeroes `rax`, seed it from *any* volatile register that already holds a valid address — `r12` is routinely `_start` on Linux, and `push r12; pop rax` happens to be `AT X` (0x41 0x54 0x58), which the encoder's input filter treats as benign. Adjust the encoder's `padding_len` argument to exactly match the prepended byte count so the decode math still lines up.
 
 **References:** nullcon HackIM 2019 — easy-shell, writeups 13048, 13203
+
+## Fixed-Size read Inside libc (`mov edx, 0x80; call read`)
+
+When the write primitive is too small for a whole chain, you may not need a `pop rdx`: glibc contains `mov edx, 0x80` immediately followed by `call read`. With `rdi` on a writable buffer and `rsi` on the same place, jumping there yields a 0x80-byte read, which is a second stage out of a 0x18-byte write.
+
+Measured (offsets move every release, always measure the libc you were given):
+
+| libc | gadget | resolves to |
+|---|---|---|
+| 2.39 (ubuntu:24.04) | `0x1113e8` | `call 0x11bd20` = `read` |
+| 2.41 (ubuntu 25.04) | `0x11b8e8` | `call 0x125fd0` = `read` |
+
+Same family, and often better because they set `rsi` for you:
+
+```text
+0x1113e8   mov edx, 0x80 ; call read
+0x111771   mov edx, 0x80 ; mov rsi, rbp ; call read
+0x111a31   mov edx, 0x80 ; mov rsi, rbx ; call read
+```
+
+Find it in the shipped libc:
+
+```bash
+readelf -sW libc.so.6 | grep -w read                # read st_value
+grep -aboP '\xba\x80\x00\x00\x00\xe8' libc.so.6     # offset + 10 must equal that st_value
+```
+
+**Trap:** `grep -abo $'\xba\x80\x00\x00\x00\xe8'` looks equivalent and is not. Bash cannot carry a NUL byte in an argument, so the `\x00`s vanish and the pattern degrades to three bytes (`BA 80 E8`), returning offsets that look plausible and are all wrong. Use `-P` with escaped hex, and confirm the call target against `read` st_value instead of trusting the offset.
+
+**Key insight:** a small write plus a fixed-size read stub is a full chain. Assume every libc has one and spend thirty seconds looking.

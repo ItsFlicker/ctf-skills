@@ -614,3 +614,28 @@ fmtstr = b"%9x%11$n" + b"\x20\x20\x60\x00\x00\x00\x00\x00"
 **Key insight:** Format-string null-byte restrictions only bite when the address precedes the format directives. Put the directives first so `printf` parses them before touching the address, then let `%$n` reference the trailing address slot.
 
 **References:** FireShell CTF 2019 — casino, writeup 12916
+
+## Two-Stage Format String (the printf site looks clean)
+
+A format bug is not always where the format string is. Applications often assemble a log line elsewhere and print it later:
+
+```c
+void log_event(const char *user, const char *msg) {
+    char line[512];
+    snprintf(line, sizeof line, "%s: %s", user, msg);   /* attacker data in */
+    enqueue(line);                                      /* carried away */
+}
+void flush_logs(void) {
+    for (entry *e = head; e; e = e->next) printf(e->line);   /* the sink */
+}
+```
+
+Static review of that `printf` sees a local variable; `grep 'printf(user'` finds nothing and a type checker is satisfied. The primitive is still `%p` / `%n`.
+
+How to find it:
+
+1. Enumerate sinks (`printf`, `vprintf`, `fprintf`, `syslog`, and `vsnprintf` into a buffer that is later printed) and walk the **definition** of the argument, not the call site. Look for `snprintf`, `sprintf`, `strcat`, `asprintf` fed from request data.
+2. Dynamically, feed `%p%p%p` into each input field one at a time and watch for hex leaks you did not put there, especially in an output path different from the one you sent it to.
+3. If output is suppressed, use side effects: `%s` against an unmapped pointer crashes, `%n` against a mapped address leaves something observable.
+
+**Key insight:** trace the buffer backwards. A format string assembled by `snprintf` from two fields is still fully attacker-controlled, and the sink that looks constant is the one to attack.
