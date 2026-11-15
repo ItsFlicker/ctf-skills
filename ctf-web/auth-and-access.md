@@ -1335,3 +1335,28 @@ The first row parses as `username=fearless`, `password=12345`, `admin=true`; the
 ---
 
 See [auth-and-access-2.md](auth-and-access-2.md) for additional 2018-era auth attacks (bucket collision, Unicode homograph, SRP zero, ArangoDB MERGE).
+
+## Session Token from a Recoverable PRNG
+
+A token that looks random is not necessarily `os.urandom`. Recoverable generators show up in CTF services because they are one line to write:
+
+```python
+import random, time
+random.seed(int(time.time()))
+token = ''.join(random.choice('0123456789abcdef') for _ in range(32))
+```
+
+Check the source before attacking session logic:
+
+```bash
+grep -rn 'random\.\|mt_rand\|srand\|rand()\|time()\|uniqid\|Math.random' --include='*.py' --include='*.php' --include='*.js' app/
+```
+
+- Python `random` and PHP `mt_rand` are MT19937: 624 consecutive 32-bit outputs recover the state (`randcrack`, `untwister`). A 32-hex-char token is four outputs, so roughly 156 tokens are enough.
+- Java `java.util.Random` is a 48-bit LCG: two outputs determine the seed.
+- A hand-rolled `x = (a*x + c) mod m` with known `m` falls to two consecutive values; truncated outputs are a lattice problem (see `ctf-crypto/prng-attacks.md`).
+- `time()`-seeded tokens: brute-force the seed over a window of seconds and compare against one sample.
+
+If the token is 16 bytes of hex from `/dev/urandom`, stop: it is not this.
+
+**Key insight:** `random` is a source question before it is an auth question. The generator's code plus a handful of legitimate samples is the whole attack, which is why no web wordlist finds it.
