@@ -193,6 +193,7 @@ Only design around SHSTK (ret-less pivots, `setcontext`/unwind tricks) after one
 | `printf(buf)` where `buf` was filled by `snprintf` elsewhere | [format-string.md](format-string.md) (two-stage) |
 | write primitive too small for the chain, no `pop rdx` | [rop-and-shellcode.md](rop-and-shellcode.md) (libc fixed-size read) |
 | binary patched to a shipped loader, or vmmap differs from local | [attack-playbook.md](attack-playbook.md) (patchelf) |
+| packed binary, code not at the PIE base, one code leak needed | [attack-playbook.md](attack-playbook.md) (UPX constant libc delta) |
 | `printf` after ROT13 / input transform | [format-string.md](format-string.md) (ROT13) |
 | seccomp on, need file read but no `execve` | [rop-advanced.md](rop-advanced.md) / [advanced.md](advanced.md) |
 | no return address to hijack (CET + full RELRO) | [advanced.md](advanced.md) (pthread cancellation) |
