@@ -142,3 +142,13 @@ To run it locally with the shipped libc without patching your copy:
 ```
 
 **Key insight:** anything that edits an ELF (patchelf, upx) changes the file; re-derive offsets from the edited file, and treat a vmmap difference as evidence rather than as a broken challenge.
+When it grows, measured on one `gcc -O0 -no-pie` build (15784 bytes, 4 LOADs):
+
+| operation | size | LOADs |
+|---|---|---|
+| `--set-interpreter /ld.so` (shorter) | 15784 | 4 |
+| `--set-interpreter /lib64/ld-linux-x86-64.so.3` (same length) | 15784 | 4 |
+| `--set-interpreter /app/glibc/ld-linux-x86-64.so.2` (longer) | 19968 | 5 |
+| `--set-rpath /app/glibc` only | 19880 | 5 |
+
+So patchelf edits in place only when the new interpreter fits and the dynamic section stays put; adding an rpath counts as a rewrite. Either way, re-derive offsets from the file you have.
