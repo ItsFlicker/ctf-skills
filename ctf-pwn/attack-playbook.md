@@ -152,3 +152,29 @@ When it grows, measured on one `gcc -O0 -no-pie` build (15784 bytes, 4 LOADs):
 | `--set-rpath /app/glibc` only | 19880 | 5 |
 
 So patchelf edits in place only when the new interpreter fits and the dynamic section stays put; adding an rpath counts as a rewrite. Either way, re-derive offsets from the file you have.
+## UPX Moves the Code, and the Distance to libc Is Constant
+
+A packed binary does not run from its own load address. The UPX stub `mmap`s a fresh region after `ld.so` has already mapped libc, decompresses the image there, and jumps into it. Measured on a PIE build (upx 3.96, glibc 2.36), 20 runs each:
+
+| quantity | plain PIE | UPX-packed |
+|---|---|---|
+| `&main` | `0x55…` (PIE base + offset) | `0x7f…`, in the mmap region next to libc |
+| `libc - code` | 20 distinct values | **1 distinct value** (`-0x1ccbb9` on this image) |
+| `heap - code` | 20 distinct | 20 distinct (`[heap]` stays in `0x55…`) |
+
+What to do with that:
+
+- **One code pointer is a libc leak.** Any `%p` of a function, any stack dump with a return address into the binary, any partial overwrite that prints an address — subtract the constant and you have libc. This is often the cheapest way into a packed challenge that looks PIE-hardened.
+- **Measure the constant on the challenge itself.** It depends on the image size, the libc and the stub, so it is not portable between challenges: run the target ~20 times, print one code pointer and one libc pointer, and take the difference.
+- **The heap is not part of the relation.** `[heap]` is still placed after the packed file's own mapping and its distance to code or libc is randomized, so a heap leak is still worth taking.
+- **`upx -d` gives you the original bytes, not the runtime layout.** Offsets come from the unpacked image, but its load address is the stub's `mmap`, never a PIE base — do not add `elf.address` to a leak.
+
+To confirm the mapping by hand:
+
+```bash
+upx -l chall            # lists the packed sections and the stub version
+upx -d -o chall.un chall
+readelf -lW chall.un    # the layout you analyse, not the one you run
+```
+
+**Key insight:** packing is not only an analysis obstacle. It relocates the code next to libc with a fixed offset, which converts a useless-looking code leak into a libc leak — and that is worth checking before you spend an hour on a heap leak.
