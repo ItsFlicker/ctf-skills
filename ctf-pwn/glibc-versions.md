@@ -154,3 +154,15 @@ Runtime probes, when a heap read is already available:
 **References:** [Ubuntu 24.04 to 26.04 heap changes](https://rocketma.dev/2026/03/31/glibc2.42/); glibc `malloc/malloc.c` at tags `glibc-2.41`, `glibc-2.42`, `master` (2.43); how2heap `glibc_2.42/` and `glibc_2.43/`.
 
 Commits: `e2436d6f` (2.41 smallbin direct), `226e3b0a` (2.41 calloc/tcache), `d10176c0` (2.42 fastbin size check), `4cf2d869` (2.42 largebin nextsize), `cd335350` (2.42 realloc), `eff1f680` (2.42 all-bin dup scan), `7e10e30e` (2.42 num_slots), `cbfd7988` (2.42 tcache large + lazy init), `614cfd0f` (2.43 mmap -0x10), `2bf2188f` (2.43 lazy init on free), `0b9210bd` (2.43 16 slots), `b2b4b46a` (2.43 exact size), `ea4c36c3` (2.44 tcache fill removal).
+
+## `__free_hook` Is Inert, Not Gone
+
+The dead/alive table above says the hooks are gone since 2.34. That is true of behaviour and misleading about symbols, and the difference costs time:
+
+- `.dynsym` still exports them: `V __free_hook@GLIBC_2.2.5` and `V __malloc_hook@GLIBC_2.2.5` on 2.36, 2.39 and 2.41.
+- Therefore `libc.sym['__free_hook']` returns an address and does not raise.
+- Nothing reads it. Measured: `dlsym(RTLD_DEFAULT, "__free_hook")` returns NULL on 2.36 and 2.41, and a program that writes `system` into the slot and then `free()`s an `echo HOOK-FIRED` string prints nothing. The hook is a no-op, not a crash.
+
+So a hook-based chain *appears to work*: addresses resolve, the write lands, `free()` is called, and the flag never arrives. If you inherited such a chain, stop debugging the payload and go through `_IO_FILE` (see [heap-fsop.md](heap-fsop.md)).
+
+**Key insight:** a symbol resolving is not evidence that it is honoured. Prove liveness with a side effect before building on it.

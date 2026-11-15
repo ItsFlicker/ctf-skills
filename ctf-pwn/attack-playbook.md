@@ -109,3 +109,36 @@ Debugging: `run --library-path . ./bin < /tmp/in > /tmp/out` (redirect to files 
 - **TLS:** corruption can expose the canary, tcache state, stack guard, or destructor pointers; see the allocator notes in [heap-techniques.md](heap-techniques.md#heap-exploitation).
 - **Environment variables:** check whether they alter libc/application behavior, disable or shape caching behavior, fill payloads, or make layout predictable.
 - **Blind brute force:** use distinguishable crash/hang/output timing when no direct oracle exists; budget attempts before choosing another primitive.
+
+## patchelf Rewrites the Binary, Measure the File You Ship
+
+Challenges that ship their own `ld-linux` often patch the target with `patchelf --set-interpreter` or `--set-rpath`. That rewrites the program headers, so the ELF you were given is not necessarily the ELF that runs.
+
+Measured on a plain `gcc -O0` build, swapping `/lib64/ld-linux-x86-64.so.2` (27 bytes) for `/app/glibc/ld-linux-x86-64.so.2` (32 bytes):
+
+| | before | after |
+|---|---|---|
+| file size | 15872 | 19968 |
+| PT_LOAD count | 4 | 5 |
+| non-PIE segments | `400000 R, 401000 R+E, 402000 R, 403df8 RW` | plus `3ff000 RW` (0x1000) |
+| PIE segments | `0 R, 1000 R+E, 2000 R, 3dd0 RW` | plus `5000 RW` (0x420) |
+| dynamic | none | `DT_RUNPATH=/app/glibc` |
+
+What it means for you:
+
+- Original vaddrs do not move: symbol offsets, GOT and `.bss` stay valid.
+- The process maps one extra **writable** page below the image (non-PIE) or after it (PIE). A local `vmmap` that disagrees with the remote is usually this, and that page is a free writable target at a known relative offset.
+- Protection semantics (RELRO/PIE/NX) do not change, even though `readelf -l` and `checksec` output does.
+
+```bash
+readelf -lW chall | grep LOAD        # count and flags: 5 LOADs means it was patched
+readelf -p .interp chall             # which loader does it ask for
+```
+
+To run it locally with the shipped libc without patching your copy:
+
+```bash
+./ld-linux-x86-64.so.2 --library-path . ./chall   # ignores PT_INTERP, file stays identical
+```
+
+**Key insight:** anything that edits an ELF (patchelf, upx) changes the file; re-derive offsets from the edited file, and treat a vmmap difference as evidence rather than as a broken challenge.

@@ -190,6 +190,9 @@ Only design around SHSTK (ret-less pivots, `setcontext`/unwind tricks) after one
 | canary check epilogue reachable, no `pop rdx` | [rop-and-shellcode.md](rop-and-shellcode.md) (rdx zeroing) |
 | no `pop rax` for `execve` | [rop-and-shellcode.md](rop-and-shellcode.md) (stub_execveat) |
 | `printf(user_input)` | [format-string.md](format-string.md) |
+| `printf(buf)` where `buf` was filled by `snprintf` elsewhere | [format-string.md](format-string.md) (two-stage) |
+| write primitive too small for the chain, no `pop rdx` | [rop-and-shellcode.md](rop-and-shellcode.md) (libc fixed-size read) |
+| binary patched to a shipped loader, or vmmap differs from local | [attack-playbook.md](attack-playbook.md) (patchelf) |
 | `printf` after ROT13 / input transform | [format-string.md](format-string.md) (ROT13) |
 | seccomp on, need file read but no `execve` | [rop-advanced.md](rop-advanced.md) / [advanced.md](advanced.md) |
 | no return address to hijack (CET + full RELRO) | [advanced.md](advanced.md) (pthread cancellation) |
