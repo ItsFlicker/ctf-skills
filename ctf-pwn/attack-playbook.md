@@ -178,3 +178,46 @@ readelf -lW chall.un    # the layout you analyse, not the one you run
 ```
 
 **Key insight:** packing is not only an analysis obstacle. It relocates the code next to libc with a fixed offset, which converts a useless-looking code leak into a libc leak — and that is worth checking before you spend an hour on a heap leak.
+## Protocol Framing Bugs (MQTT, protobuf, custom TLV)
+
+A service that speaks a real protocol is still a pwn target, and the bug is usually in the framing, not in the payload. Implementing enough of the protocol to reach the parser is the actual work; payload fuzzing never gets there because the framing has to be valid first.
+
+### MQTT: remaining length is a varint you can lie about
+
+CONNECT and PUBLISH start with a fixed header byte, then a **remaining length** encoded as up to four base-128 bytes (7 bits per byte, high bit = continuation). Two bugs are common:
+
+- the shim decodes remaining length and copies that many bytes into a fixed stack buffer without checking it first;
+- the varint is split across TCP segments, so the parser acts on a partial length and reuses the state.
+
+```python
+from pwn import *
+p = remote(host, 1883)
+# fixed header 0x30 (PUBLISH, QoS 0) + four-byte varint length, then a huge body
+p.send(bytes([0x30]) + bytes([0xff, 0xff, 0xff, 0x7f]) + b"A" * 0x400)
+```
+
+Before blaming the target, prove your bytes are a valid packet: `mosquitto_pub -d -h host -p 1883 -t x -m y` prints the debug trace of a real one, and `mosquitto_sub -d` shows what a broker expects back.
+
+### protobuf: the declared length arrives before the bytes
+
+Wire format is `key = (field << 3) | wire_type`; wire type 2 is length-delimited and the length is a varint. Places that break:
+
+- a decoder that reads the varint, copies optimistically, and checks afterwards;
+- no recursion limit on nested messages (real implementations cap at 100; hand-rolled ones do not);
+- the length compared as `int32` and then used as `size_t` for `memcpy`, so a negative value wraps.
+
+```python
+from pwn import *
+# field 1, wire type 2, length = 0x7fffffff as a five-byte varint
+msg = b"\x0a" + b"\xff\xff\xff\xff\x07"
+p = remote(host, 1337)
+p.send(p32(len(msg)) + msg)   # only if the service frames messages with a 4-byte length
+```
+
+No `.proto` in the package? `protoc --decode_raw < blob` decodes from the wire format alone; write a packet with `protoc --encode` once you have guessed the schema.
+
+### Custom TLV: one trusted length
+
+Look for a `length` read from the header and used in `memcpy`/`read` before any bound check, and for a recursive parser that re-enters on a nested type with no depth limit. If the package ships a framing diagram, read it twice: the overflow is usually the field *after* the one a fuzzer explores.
+
+**Key insight:** implementing the protocol *is* the exploit. Budget the framing parser first (a few dozen lines with pwntools), confirm your bytes with the official tool, and only then attack the vulnerable field.
