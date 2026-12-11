@@ -121,8 +121,8 @@ npx skills add ItsFlicker/ctf-skills
 ## Probes: how the pwn additions were measured
 
 `probes/` keeps the blind papers used to decide what this fork's pwn documentation
-should contain: three generations (28 / 31 / 30 questions), 14 model runs across
-vendors, the raw answers verbatim, and the rubric each answer was scored against.
+should contain: three generations (28 / 31 / 30 questions), 19 runs across 14 models
+from different vendors, the raw answers verbatim, and the rubric each answer was scored against.
 
 The criterion is not "does the model know X" but **"does it state X wrong with high
 confidence"**. Anything a model answers correctly is documentation it does not need;
