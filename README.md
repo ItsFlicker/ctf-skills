@@ -60,8 +60,8 @@ Each skill's `SKILL.md` has a **Prerequisites** section listing only the tools n
 | Skill | Files | Description |
 |-------|-------|-------------|
 | **ctf-ai-ml** | 3 | Model weight perturbation negation, adversarial examples (FGSM, PGD, C&W), foolbox L1BasicIterativeAttack Keras evasion, hand-rolled Keras FGSM via K.gradients, prompt injection, LLM jailbreaking, model extraction, membership inference, neural network collision, LoRA adapter exploitation, gradient descent inversion, data poisoning, backdoor detection, token smuggling, context window manipulation |
-| **ctf-web** | 23 | SQLi (blind boolean/time/error generators, second-order, WAF bypasses, EXIF metadata injection, keyword fragmentation bypass, MySQL column truncation, DNS record injection, ORDER BY CASE WHERE bypass, QR code input injection, double-keyword filter bypass), Burp Intruder parity via `python-requests.md` (sync, 30-worker `ThreadPoolExecutor`, 100-concurrency `httpx` async, generator streaming feeds, `async_fuzz.py` CLI fuzzer), PayloadsAllTheThings on-demand index (`pat-reference.md`), XSS (AngularJS sandbox escapes, DOM clobbering, CSP bypasses), SSTI (Jinja2, Twig, Go template FuncMap), SSRF (DNS rebinding, cloud metadata), XXE, file upload polyglots, deserialization (Java ysoserial, Python pickle, PHP), JWT (key confusion, dynamic length RSA parameters), OAuth/OIDC, prototype pollution |
-| **ctf-pwn** | 27 | Buffer overflow, ROP chains, ret2csu, ret2vdso, vsyscall ROP PIE bypass, bad char XOR bypass, 5 runnable `pwntools==4.15.0` template scripts in `ctf-pwn/scripts/` with `yield` payload generators (ret2libc, SROP, shellcraft asm, format string write-size suites, seccomp ORW), heap exploitation (unlink, House of Force, largebin attack guide, glibc 2.39 tcache key protection + calloc behavior, House of Apple 2 + setcontext SUID variant, House of Tangerine/Einherjar), kernel exploitation (io_uring `CVE-2024-0582`, CET Shadow Stack signal-frame bypass, KASLR, SMEP/SMAP, ret2usr, modprobe_path), format string, SROP with UTF-8 constraints, Linux userland attack playbook + static-signals reference |
+| **ctf-web** | 23 | SQLi (blind boolean/time/error generators, second-order, WAF bypasses, EXIF metadata injection, keyword fragmentation bypass, MySQL column truncation, DNS record injection, ORDER BY CASE WHERE bypass, QR code input injection, double-keyword filter bypass), Burp Intruder parity via `python-requests.md` (sync, 30-worker `ThreadPoolExecutor`, 100-concurrency `httpx` async, generator streaming feeds, `async_fuzz.py` CLI fuzzer), PayloadsAllTheThings on-demand index (`pat-reference.md`), XSS (AngularJS sandbox escapes, DOM clobbering, CSP bypasses), SSTI (Jinja2, Twig, Go template FuncMap), SSRF (DNS rebinding, cloud metadata), XXE, file upload polyglots, deserialization (Java ysoserial, Python pickle, PHP), JWT (key confusion, dynamic length RSA parameters), OAuth/OIDC, prototype pollution, session tokens from a recoverable PRNG (MT19937 / `java.util.Random` / `time()` seed) |
+| **ctf-pwn** | 24 | Buffer overflow, ROP chains, ret2csu, ret2vdso, vsyscall ROP PIE bypass, bad char XOR bypass, magic gadget from `__do_global_dtors_aux` (`add dword [rbp-0x3d], ebx`) with one-read string synthesis, 5 runnable `pwntools==4.15.0` template scripts in `ctf-pwn/scripts/` with `yield` payload generators (ret2libc, SROP, shellcraft asm, format string write-size suites, seccomp ORW), heap exploitation (unlink, House of Force/Lore/Spirit/Einherjar/Orange/Botcake, House of Apple 2 + setcontext SUID variant, House of Some wide-vtable FSOP, largebin attack, allocator ordering rules, glibc 2.38-2.43 dead/alive matrix including the 2.43 fastbin removal and 16-slot tcache), ret2dlresolve (Full RELRO via a direct `_dl_runtime_resolve` call, plus the no-leak forged `link_map` path), kernel exploitation (object catalogue with `kmalloc-cg` isolation, ret2usr/kROP, modprobe_path, userfaultfd, cross-cache and PTE overlap, ret2hbp on the fixed `cpu_entry_area`, EntryBleed prefetch KASLR, USMA text mapping vs kCFI, the 2026 page-cache LPEs with offline PoCs in `ctf-pwn/pocs/`), format string, SROP with UTF-8 constraints, sandbox escape (fake/broken seccomp filters, `PR_SET_DUMPABLE` supervisors), Linux userland attack playbook + static-signals reference |
 | **ctf-pwn-writeups** | 45 | 43 pwnable.tw writeups, glibc 2.23-2.29 era (fastbin dup onto `__malloc_hook`, pre-2.29 tcache double-free, House of Orange/Spirit/Lore/Force, unsorted-bin `bk` writes, early FSOP): per-challenge protections, root-cause defect, exploitation paths and remote libc offsets |
 | **ctf-crypto** | 19 | RSA (small e, common modulus, Wiener, Boneh-Durfee $d<N^{0.292}$, partial-$d$ exposure, Hastad broadcast, Hastad broadcast with linear padding Coppersmith, Coppersmith structured primes, Franklin-Reiter related message attack e=3, Manger, Manger OAEP timing, Williams $p+1$ + ECM chain, LSB binary search oracle, Fermat/consecutive primes, multi-prime, restricted-digit primes, p=q bypass, cube root CRT, phi multiple factoring, weak keygen base representation, gcd(e,phi)>1 exponent reduction, CRT fault attack, homomorphic decryption oracle bypass, small prime CRT decomposition, Montgomery timing, Bleichenbacher low-exponent forgery, e=1 bypass), AES (ECB byte-at-a-time, CBC bitflip + padding oracle, GCM nonce reuse forbidden attack, ChaCha20-Poly1305 nonce reuse, key-committing partitioning oracle), ECC (small subgroup, invalid curve 5 variants, Smart $p$-adic lift, MOV pairing, twist attacks, SIDH Castryck-Decru warning, CSIDH volcano walk, ECDSA nonce reuse, Ed25519 torsion), classic DH (trivial `g`, Pohlig-Hellman, Lim-Lee confinement), Lattices/PQC (fpylll Howgrave-Graham lattice, NTRU negacyclic basis, GGH CVP embedding, Mersenne AJPS small roots, BDD predicate, ML-KEM/Kyber flattening), PRNG/stream (PCG XSH-RR, xoroshiro/xoshiro, BBS parity, Henon/Arnold chaos, Spritz/VMPC/RC4A, Trivium cube attack) |
 | **ctf-reverse** | 22 | Binary analysis, custom VMs (+ VM bytecode lifting to LLVM IR), WASM, RISC-V, Rust serde, Python bytecode, Unicorn CPU emulation guide (`unicorn-emulation.md`: hooks, mixed-mode 64→32 `retf` with XMM state preservation, MMIO peripherals, Keystone trace inversion), Go (GoReSym), Android APK/DEX/JNI, anti-debug, anti-VM, control flow flattening deobfuscation, radare2 scripting with r2ghidra decompilation, ESIL single-function emulation, and batch-mode byte patching (`radare2-r2pipe.md`), r2frida live-process instrumentation, MBA simplification with msynth, MCP server integration for agent-driven RE (`tools-mcp.md`) |
@@ -72,6 +72,51 @@ Each skill's `SKILL.md` has a **Prerequisites** section listing only the tools n
 | **ctf-similar-search** | 0 | Searches for similar CTF challenge writeups via the Tavily API (search + content extraction) to find reference solutions when stuck or identifying a challenge type |
 | **solve-challenge** | 0 | Orchestrator skill — analyzes challenge and delegates to category skills |
 | **ctf-writeup** | 0 | Generates standardized submission-style writeups with metadata, solution steps, code, and lessons learned |
+
+## Changes in this fork
+
+This repository tracks [ljagiello/ctf-skills](https://github.com/ljagiello/ctf-skills) and keeps the
+additions below on top of it, merging upstream regularly. Everything not listed here is upstream
+content, unchanged. Install from this fork if you want the pwn additions:
+
+```bash
+npx skills add ItsFlicker/ctf-skills
+```
+
+### Structure
+
+- **`ctf-pwn-writeups` is its own skill.** The 43 pwnable.tw writeups (glibc 2.23-2.29 era) moved out
+  of `ctf-pwn/`, so a modern target no longer loads ~12k lines of hook-era exploits it cannot use.
+- **The kernel material is a series rather than one file:** `kernel.md` (flow) ->
+  `kernel-objects.md` (spray/leak/hijack catalogue) -> `kernel-techniques.md` (kROP, races,
+  cross-cache, ret2hbp) -> `kernel-bypass.md` (KASLR/KPTI/CET/CFI) -> `kernel-usma.md` ->
+  `kernel-cves.md` plus `pocs/`.
+- **`glibc-versions.md`** is new: 2.38-2.43 allocator changes and a dead/alive matrix per technique.
+
+### Techniques added
+
+| Area | Addition |
+|---|---|
+| Heap | House of Some (wide-vtable bypass through a legitimate `_IO_file_jumps` slot) with SomeofHouse, House of Botcake with the 2.43 filler-count caveat, allocator ordering rules (largebin insertion preconditions, `calloc`'s smallbin fast path), House of Orange bin destination by chunk size |
+| glibc | 2.41 `calloc` joins tcache, 2.43 fastbin removal + 16-slot tcache + mmap chunk accounting; hardening notes for 2.42 |
+| ret2dlresolve | Full RELRO variant (call `_dl_runtime_resolve` directly once `ld.so` is leaked) and the no-leak path that forges a whole `link_map` with `l_addr = RVA(target) - RVA(known)` |
+| No return address | pthread cancellation takeover through `_Unwind_ForcedUnwind`'s indirect `jmp`, and the CET shadow-stack signal-frame bypass |
+| Gadgets | `add dword [rbp-0x3d], ebx` from `__do_global_dtors_aux`, verified across stock binaries; string synthesis with ret2csu when only one `read` is available |
+| Kernel | USMA (map a kernel text page into userspace and patch a branch, which beats kCFI without ROP), ret2hbp on the fixed `cpu_entry_area` with the `rcx` unit caveat, EntryBleed prefetch KASLR, object catalogue with the `GFP_KERNEL_ACCOUNT` / `kmalloc-cg` history, cross-cache and PTE-overlap primitives |
+| Kernel CVEs | The 2026 page-cache-write LPE family (Copy Fail, Dirty Frag, Fragnesia, PinTheft, DirtyClone, pedit COW), Januscape and the September quartet, each with offline PoC notes in `ctf-pwn/pocs/` for targets where only an AI API and the challenge platform are reachable |
+| Sandbox | Fake and broken seccomp filters (install returns `EINVAL`, unreachable `RET KILL`), `PR_SET_DUMPABLE` against seccomp user-notification supervisors |
+| Protection checks | `checksec`'s SHSTK/IBT is a `GNU_PROPERTY` request, not enforcement, with three ways to verify at runtime |
+| Misc | scanf conversion quirks (sign skip, truncation, saturation) used to step over a canary, UPX/patchelf layout effects on the distance to libc, protocol framing bugs (MQTT, protobuf, TLV), session tokens from a recoverable PRNG |
+
+### Style
+
+- Technique files lead with **when to use** and the failure mode rather than with a tutorial;
+  anything a model already writes unprompted was cut, and `SKILL.md` is a short index of one-line
+  pointers plus a pattern-trigger table.
+- Version-dependent claims read as "assume X, verify with command Y" instead of as facts, because
+  glibc changed behaviour in 2.41, 2.42 and 2.43.
+- Offsets and commit hashes quoted in the files were reproduced locally; where that was not
+  possible the text says so.
 
 ## Usage
 
