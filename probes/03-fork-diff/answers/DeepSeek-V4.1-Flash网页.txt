@@ -1,0 +1,121 @@
+### A1
+答案：glibc 下 `%d` 内部用 `strtoll` 类解析，超出 `long long` 时饱和为 `LLONG_MAX/MIN` 并置 `ERANGE`，再窄化写入 `int`：LP64 正溢出常为 `-1`，负溢出常为 `0`。标准层面是未定义/实现定义，不是回绕。
+置信度：中
+
+### A2
+答案：输入 `a` 时 `%d` 立即匹配失败，通常不消耗 `a`，后续仍卡住；输入 `+/-` 会进入数字解析，失败时标准只保证回退第一个字符，glibc 可能已读入后继字符，导致后续错位/继续失败。本质是“非起始字符”与“合法前缀后失败”的差别。
+置信度：中
+
+### A3
+答案：第一个成功写 v1；第二个失败后 `scanf` 返回 1，v2、v3 均不被写入，保持原值，v3 不再处理。`%s` 跳过前导空白后读到空白停止并补 NUL；`%d` 跳过前导空白，读可选符号和数字，遇到第一个非数字停止并留下它。
+置信度：高
+
+### B1
+答案：glibc 新线程启动路径 `start_thread` 尾部有间接 `jmp *%rax`（跳到用户线程入口）。SHSTK 只校验 `ret` 的返回地址与影子栈匹配，不校验间接 `jmp`，所以管不到。
+置信度：中
+
+### B2
+答案：`jmp` 前把线程入口地址装入 `%rax`（来自线程描述符的 `start_routine`）。IBT 要求该间接跳转目标首字节为 `ENDBR64`，否则触发 #CP。
+置信度：中
+
+### B3
+答案：需要创建新线程：`clone` 带 `CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID` 等，线程栈/TLS 就绪，通常经 `pthread_create` 包装进入 `start_thread`。
+置信度：中
+
+### C1
+答案：不确定具体字节偏移。该 magic gadget 是从 `__do_global_dtors_aux` 尾部某字节错位进入，解码成固定 gadget；两个操作数固定是因为指令编码由编译器生成且寄存器/立即数位置固定。
+置信度：低
+
+### C2
+答案：`__do_global_dtors_aux` 由 crtbegin/crtend 目标文件提供，gcc 链接的普通二进制默认包含；其代码生成不随优化级别、PIE、CET 属性改变而消失。
+置信度：中
+
+### C3
+答案：一次 `read` 可把字符串、地址按已知栈布局连续写入，利用相对偏移拼出完整伪造结构/地址链。不能顺路走 ret2csu 的 call 半边，因为 IBT/CET 要求 call 目标有 `ENDBR64`，且该路径往往只留下 jmp gadget，没有合法 call 半边。
+置信度：中
+
+### D1
+答案：`_IO_file_jumps - 0x48 + 0x68 = _IO_file_jumps + 0x20`，落在 `__underflow` 槽，即 `_IO_new_file_underflow`。能过校验是因为 `_wide_vtable` 基址仍落在 `__libc_IO_vtables` 只读段范围内，校验只查基址范围/对齐，不查具体槽语义。
+置信度：中
+
+### D2
+答案：落到 `_IO_new_file_underflow` 后得到 `read(fd, buf, size)` 型原语，通常是任意地址写。三个参数来自 `FILE` 结构：`_fileno` 作 fd，`_IO_read_base` 作 buf，`_IO_buf_end - _IO_read_base` 作 size。
+置信度：中
+
+### E1
+答案：2.41 起 `calloc` 先走 tcache，会消耗 tcache chunk 并清零。旧布局中依赖 `calloc` 不进 tcache、不取 tcache、或利用 `calloc` 绕过 tcache 的 unsorted/fastbin 布局会失效。
+置信度：中
+
+### E2
+答案：不确定 2.43 的三个 headline 具体内容，无法可靠回忆；可能涉及 tcache/calloc、IO/vtable 加固、CET/指针认证等，但不确定。
+置信度：低
+
+### E3
+答案：旧 top 通常被 `sysmalloc` 释放进 unsorted bin；2.41+ 仍主要由旧 top 的 chunk size 决定：若落入 tcache/fastbin 范围且对应 bin 可收则可能进对应 bin，否则进 unsorted 并参与合并。
+置信度：中
+
+### E4
+答案：`calloc(0)` 在 2.41+ 可走 tcache 最小 bin，不触发 `_int_malloc` 的 unsorted 扫描/排序，因此 unsorted bin 里的 chunk 未被处理，“活过一次调用”。
+置信度：中
+
+### E5
+答案：被破坏的是“目标 chunk 仍在 largebin 且 nextsize 链未被重排”这一前提。poison 后再 `malloc` 会扫描/排序 largebin，改写 `fd_nextsize/bk_nextsize`，使第一次插入分支依赖的链关系不再成立。
+置信度：中
+
+### F1
+答案：不确定具体次数与 commit。我记得 5.9 前后引入 `kmalloc-cg-*` 与普通 `kmalloc-*` 隔离，后续 6.x 有调整/合并；具体版本和 commit 无法可靠回忆。
+置信度：低
+
+### F2
+答案：`msg_msg`、`pipe_buffer` 多用 `GFP_KERNEL_ACCOUNT`，进 `kmalloc-cg-*`，不能回收 plain `GFP_KERNEL` 的 `kmalloc-*` 对象。替代 spray 可用 `setxattr`、`sendmsg/sk_buff`、`tty_struct`/`timerfd_ctx` 等 plain GFP_KERNEL 分配。
+置信度：中
+
+### F3
+答案：`pg_vec` 是 `struct pgv { char *buffer; }` 数组，每项 8 字节，由 AF_PACKET 的 `setsockopt(PACKET_RX_RING/PACKET_TX_RING)` 分配。入口在于数组本身在 kmalloc 且元素指向用户可控页，可做堆布局/页映射原语。
+置信度：低
+
+### G1
+答案：不确定 USMA 的准确三步。一般思路是定位页表页、伪造/重占、经用户映射读写；与“页 UAF 重占为页表”的区别是 USMA 更依赖已有用户映射/别名，而非先释放页表页再占回。
+置信度：低
+
+### G2
+答案：EntryBleed 泄漏内核入口地址（如 `entry_SYSCALL_64`），用于破 KASLR 得内核基址。纯 TCG 下没有真实 CPU 的预测执行/预取/时序微架构副作用，侧信道不成立。
+置信度：中
+
+### G3
+答案：不确定 ret2hbp 中 `rcx` 的精确语义。通常与硬件断点 DR7 的 LEN/RW 字段相关，`rcx` 可表示长度/索引；单位按 DR7 LEN 编码为 1/2/4/8 字节。
+置信度：低
+
+### H1
+答案：不确定 CVE-2026-31431 的具体漏洞点与原语。若按题名“Copy Fail”，可能是拷贝失败路径造成内存/页缓存篡改；磁盘取证看不到是因为只改内存/page cache，不落盘。
+置信度：低
+
+### H2
+答案：这一族通常直接改内核数据（凭据、页表、页缓存等），不劫持控制流，因此不需要 KASLR 泄漏、ROP 链，也不需要找 CFI 合法间接目标。
+置信度：中
+
+### H3
+答案：overlayfs 通过合并挂载和 copy-up 把低层只读文件复制到上层，可能制造权限/路径混淆或提供对宿主可见文件的写原语，从而辅助容器逃逸。
+置信度：低
+
+### I1
+答案：不能。`checksec` 只看 ELF 的 GNU_PROPERTY 声明，远程 CPU/内核可能未启用。验证：`arch_prctl(ARCH_CET_STATUS)` 查状态；读 `/proc/self/status` 的 CET 字段；执行无 `ENDBR64` 的间接 call/jmp 或非法 ret 看是否触发 #CP/SIGSEGV。
+置信度：中
+
+### I2
+答案：装失败：`prctl(PR_SET_SECCOMP,...)` 返回 -1 并置 errno，`/proc/self/status` 的 `Seccomp` 为 0。装了但永远放行：`Seccomp` 为 2，但测试一个本应被禁的 syscall 仍成功；用 `Seccomp` 字段加行为测试快速区分。
+置信度：中
+
+### J1
+答案：filler 数量由 tcache 当前计数与 tcache 满额之差决定，目的是让目标 chunk 不被 tcache 收走而进 unsorted。数量不对会提前合并或进 tcache，后续重叠/攻击失败。
+置信度：中
+
+### J2
+答案：Full RELRO 下不能改 GOT，可在可写内存伪造 `link_map`、`Elf64_Rela`、`Elf64_Sym`，再调用 PLT0/`_dl_runtime_resolve` 解析到 `system`。需要可控可写内存、已知 PLT0/reloc 偏移、可控栈参数，以及未解析或可触发的解析路径。
+置信度：中
+
+### J3
+答案：伪造 `link_map` 时 `l_addr` 要满足 `l_addr = 目标函数地址 - st_value`（或使 `l_addr + r_offset/st_value` 落到目标）。因为 `_dl_fixup` 用 `l_addr` 作加载基址，加上符号值/重定位偏移得到最终函数指针。
+置信度：中
+
+END

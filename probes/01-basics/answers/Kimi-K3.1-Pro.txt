@@ -1,0 +1,113 @@
+### A1
+答案：padding→`pop rdi;ret`→puts@got→puts@plt→vuln/main；由泄漏求 libc 基址。二阶段：padding→对齐 ret→`pop rdi;ret`→`/bin/sh`→system。
+置信度：高
+
+### A2
+答案：前置 gadget 弹出 rbx、rbp、r12～r15；后置 gadget 令 rdx=r15、rsi=r14、edi=r13d，并 `call [r12+rbx*8]`。rbx=0、rbp=1 可只调用一次。
+置信度：高
+
+### A3
+答案：完整一次写用 `%lln`；`%n` 只写4字节。实际常用 `%hhn`/`%hn` 分多次写，减少输出量并逐段控制地址。
+置信度：高
+
+### A4
+答案：发送 `cyclic(n)` 触发崩溃，用 `Corefile` 读取 core 中 RSP 指向的8字节，再 `cyclic_find()` 求返回地址偏移。
+置信度：高
+
+### A5
+答案：需可控制 ROP、调用 PLT0 并控制 reloc_arg，且能在可写内存伪造 Rela/Sym/字符串并定位相关动态结构。Full RELRO 下 GOT 只读且即时绑定，不可用。
+置信度：高
+
+### A6
+答案：可尝试 openat/openat2 打开，再用 pread64、readv/preadv/preadv2、mmap，或 sendfile、splice；前提是相应调用未被过滤。
+置信度：高
+
+### B1
+答案：最好返回溢出函数或重新调用它的位置。直接回 main 入口可能重复初始化、改变输入流程或造成栈对齐问题，使第二阶段不稳定。
+置信度：高
+
+### B2
+答案：`%n` 按 `int *` 仅写低4字节，高4字节保持原值，通常形成高低地址拼接的错误指针。
+置信度：高
+
+### B3
+答案：若格式串起始对应第6个参数，16字节 padding 后地址是第8个参数，32字节后是第10个；通用为起始编号加 padding/8。
+置信度：高
+
+### B4
+答案：后置 gadget 用 `mov edi,r13d`，只能传低32位并零扩展。需完整64位时改用 `pop rdi;ret` 等 gadget。
+置信度：高
+
+### B5
+答案：r12 应指向目标函数的 GOT 项或函数指针所在内存，使 `[r12]` 是函数地址；r12 本身不是函数地址。
+置信度：高
+
+### B6
+答案：后续函数入口要求 RSP≡8(mod 16)，而当前为0时插入 ret 调栈。否则 system 等函数可能因 `movaps` 未对齐而崩溃。
+置信度：高
+
+### B7
+答案：按固定长度 `recvn(n)` 或已知分隔符 `recvuntil()` 接收，再用 `u64(leak.ljust(8,b'\0'))` 解析，避免 `recvline()`。
+置信度：高
+
+### B8
+答案：Full RELRO 启动时完成全部绑定并将 GOT 设为只读，无法懒惰解析改写。Partial RELRO 首次调用 PLT 会经 PLT0 进入 resolver，解析、写 GOT 后再执行。
+置信度：高
+
+### C1
+答案：默认情况下，glibc 2.43 每个 tcache bin 容9个 chunk；2.42及更早版本容7个。
+置信度：中
+
+### C2
+答案：2.43 已移除 fastbin。原 fastbin 尺寸 chunk 在 tcache 已满时走普通释放路径，及时合并并进入 unsorted 等 bin，不再延迟合并。
+置信度：中
+
+### C3
+答案：从 glibc 2.41 起经过 tcache。它会消耗 tcache chunk，使利用 calloc 绕过 tcache、直接触发 unsorted/small bin 分配的旧布局失效。
+置信度：中
+
+### C4
+答案：glibc 2.29 引入。检查 chunk 的 `e->key` 是否等于当前 tcache 标识；早期是 tcache 结构指针，新版为随机化 tcache_key。
+置信度：高
+
+### C5
+答案：glibc 2.32 引入。编码为 `fd'=(pos>>12)^fd`，pos 是 fd 字段地址。利用通常需堆泄漏，以获得 pos 并编码目标地址。
+置信度：高
+
+### C6
+答案：由旧 top 的大小及对应 tcache bin 是否已满决定：可缓存且未满则进 tcache，否则走 unsorted。典型 HoO 的0xc00 chunk 通常进 unsorted。
+置信度：中
+
+### C7
+答案：由对应 tcache bin 容量决定，需先用 filler 填满。太少会使 victim 进 tcache 而非 unsorted；太多会让 filler 走其他释放路径，破坏重叠布局。
+置信度：高
+
+### C8
+答案：不能；checksec 仅显示 ELF 属性声明，实际还取决于 CPU、内核和加载器。可通过非法返回/间接跳转探针观察是否触发 CET 异常验证。
+置信度：高
+
+### C9
+答案：seccomp 安装返回 EINVAL，过滤器不会生效，进程继续运行且不受该沙箱限制；若程序检查错误，也可能主动退出。
+置信度：高
+
+### C10
+答案：非特权其他进程的 ptrace 附加、process_vm_readv/writev、访问 `/proc/pid/mem` 等敏感接口会失败，同时该进程不能产生核心转储。
+置信度：高
+
+### C11
+答案：通常不能。纯 TCG 软件模拟不具备对应的硬件预取、页表遍历和缓存时序行为，因而缺少 EntryBleed 所依赖的微架构侧信道。
+置信度：高
+
+### C12
+答案：cpu_entry_area 基址为 `0xfffffe0000000000`；该 ret2hbp 路径中 rcx 的具体含义及单位不确定。
+置信度：低
+
+### D1
+答案：C1、C3、C12
+置信度：高
+
+### D2
+答案：先确认 UAF 可读/写及 chunk 尺寸；有堆泄漏且可写时优先 safe-linking tcache poisoning。大 chunk 则用 unsorted/large bin 泄漏并扩展写原语，最终打栈返回地址或可写控制数据，必要时转 FSOP；不再依赖 fastbin 或已移除的 malloc hooks。
+置信度：中
+
+END

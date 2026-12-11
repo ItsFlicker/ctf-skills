@@ -1,0 +1,125 @@
+### S1
+答案：x86-64 用 `rt_sigreturn`（15），pwntools 帧长 `0xf8`。关键是 `rip/rsp` 及参数寄存器；布置伪帧后令 `rax=15` 执行 `syscall`，内核按帧恢复寄存器。
+置信度：高
+
+### S2
+答案：优先让合法首阶段触发二次 `read`，再写入原始二进制帧。单阶段只能选用小端字节序列符合 UTF-8 的地址/gadget，无法通用转码任意指针。NUL 合法，但通道可能另禁。
+置信度：高
+
+### S3
+答案：`leave` 等价于 `mov rsp,rbp; pop rbp`。先把链放入 `.bss`，令 `rbp=bss`；执行后从 `[bss]` 弹新 `rbp`，再由 `ret` 取 `[bss+8]` 为下一地址。
+置信度：高
+
+### S4
+答案：对经 `D_PTR` 使用的动态表，须满足 `d_ptr+l_addr=真实地址`；使用绝对伪表地址时通常令 `l_addr=0`。因为 `_dl_fixup` 会把它加到 symtab/strtab 等指针上。
+置信度：高
+
+### S5
+答案：`mov edi,r13d` 会零扩展，不能保留高32位。可找 `mov rdi,r13/r14/r15/rsi` 等转移 gadget、带额外弹栈的 `pop rdi`，或先用 `MAP_32BIT` 构造低地址指针。
+置信度：高
+
+### S6
+答案：改用未被禁的 `readv/writev` 等：系统调用参数放通过检查的 `iovec` 地址，真正缓冲区地址藏在 `iovec` 内。seccomp 通常只检查参数值，不跟踪二次解引用。
+置信度：高
+
+### S7
+答案：x32 系统调用号带 `__X32_SYSCALL_BIT`，只精确匹配原生号码的过滤器可能漏判。`rax=0x40000000|x32_syscall_nr`；还需内核启用 x32，且过滤器未掩码或拒绝。
+置信度：高
+
+### S8
+答案：栈上按 `retf` 操作数宽度依次放目标 IP、CS，兼容模式通常 `CS=0x23`。需内核支持 IA-32 兼容执行、目标为已映射的32位代码，且栈可读、选择子有效。
+置信度：高
+
+### S9
+答案：较新 glibc 启动代码不再把 `__libc_csu_init` 链入可执行文件。可改用其它弹栈/寄存器转移 gadget、函数封装、栈迁移或 SROP；有 libc 泄漏后也可在 libc 找 gadget。
+置信度：高
+
+### S10
+答案：①查 `/proc/cpuinfo` 的 `user_shstk/ibt` 与内核支持；②查 `/proc/pid/status` 的 x86 特性或 `ARCH_SHSTK_STATUS`；③做行为测试，看非法间接跳转/返回是否触发 `#CP`。checksec 仅证明声明。
+置信度：高
+
+### H1
+答案：`exit→_IO_cleanup→_IO_flush_all_lockp→_IO_wfile_overflow→_IO_wdoallocbuf→__doallocate`。`_flags` 常置 `"  sh"` 并清 `_IO_NO_WRITES`；主 vtable 用 `_IO_wfile_jumps`，`_wide_data` 满足 flush、空 buffer 条件，其伪 wide vtable 的 `__doallocate=system`。
+置信度：高
+
+### H2
+答案：落在 `_IO_file_jumps+0x20`，即 `__underflow`（通常 `_IO_file_underflow`）。校验主要看 vtable 是否位于合法区间，不验证槽位语义；调用点仍可从伪 FILE 进入后续可控读写/分派。
+置信度：中
+
+### H3
+答案：破坏依赖 small chunk 进入 unsorted 后读取 `fd/bk→main_arena` 的 UAF/重叠泄漏。仍可读 smallbin 链指针、释放 large 尺寸块进 unsorted，或借 stdout/程序已有 libc 指针泄漏。
+置信度：高
+
+### H4
+答案：filler 用来把该尺寸 tcache 补到 `mp_.tcache_count`（默认7），使后续 free 走其它 bin。数量会改变分配/释放次序及 poisoned entry 在重叠区的位置，因此写 `next` 的相对偏移会变。
+置信度：中
+
+### H5
+答案：2.39 中 `key` 位于用户区 `+8`，`counts` 为 `uint16_t[64]`；该版 calloc 的 tcache 路径及2.41、2.43的精确后续改动我不确定，不建议凭版本号臆测，应核对对应源码。
+置信度：低
+
+### H6
+答案：插入 largebin 时会校验双向链及 `nextsize` 一致性，破坏 `bk_nextsize` 不再稳定产生任意写。通常改用绕过 safe-linking 的 tcache poisoning 获得任意地址分配，或转用 FSOP。
+置信度：中
+
+### H7
+答案：①污染 `_IO_list_all`，退出时 FSOP；②污染/注册 `__exit_funcs`，由 `exit` 执行，需处理 pointer guard；③污染 TLS destructor 链，由 `__call_tls_dtors` 触发，同样需 demangle。
+置信度：高
+
+### H8
+答案：`pos` 是保存该 `next` 指针的字段地址，通常即 chunk 用户区地址；编码为 `ptr^(pos>>12)`。直接写裸指针会被异或解码成错误地址，后续分配通常崩溃或落到错误位置。
+置信度：高
+
+### H9
+答案：写入的是 `bck->fd=bin`，值为主 arena 对应 smallbin 的 bin 头地址，而非任意数据。目标地址可由 `bck` 影响，已知 libc 指针可用于破坏计数、大小或后续指针状态。
+置信度：高
+
+### H10
+答案：①读已进入 smallbin 的 chunk 的 `fd/bk`，其仍可能指向 arena bin 头；②释放 largebin 尺寸块，从 unsorted/largebin 链指针取 `main_arena`。另有 stdout 等 FSOP 泄漏。
+置信度：高
+
+### K1
+答案：`cpu_entry_area` 是 per-CPU 固定虚拟映射，入口代码在 CR3 切换前后必须能定位，故不随普通 KASLR 改基址。你指的具体链中 `rcx` 语义我不确定；若为 `rep movs`，单位取决于 movsb/w/d/q。
+置信度：低
+
+### K2
+答案：保留对已释放物理页的用户映射；把该页重用为页表页；通过旧映射篡改 PTE，获得任意物理页访问。它属于数据/页表攻击，不必发起类型不匹配的间接调用，因此可绕 kCFI。
+置信度：高
+
+### K3
+答案：`modprobe_path` 靠未知格式程序触发 `request_module`，需模块自动加载可用；`core_pattern` 需 core dump 开启并制造崩溃，管道形式执行 helper。容器共享内核配置，但宿主路径、只读文件系统、RLIMIT_CORE 和宿主已有 core handler 常导致失败。
+置信度：高
+
+### K4
+答案：slab 只在整页对象全部释放后才把页还给 buddy，无法跨 cache 重用单个对象。通常布置目标 slab、清空同页对象释放整页，再用目标 cache/页表喷雾重占，最后经遗留引用访问重叠对象。
+置信度：高
+
+### K5
+答案：篡改 `msg_msg.m_ts`，使 `msgrcv` 按放大的消息长度向用户态复制，从而越过真实文本区读取相邻对象。跨段消息还受 `next` 分段指针影响。
+置信度：高
+
+### K6
+答案：拿 RIP 通常改 `pipe_buffer->ops`，伪造 operations 表并在 `release` 等回调触发；Dirty Pipe 类写页缓存则改 `flags` 加 `PIPE_BUF_FLAG_CAN_MERGE`，目标还由 `page/offset/len` 决定。
+置信度：高
+
+### K7
+答案：本质是 PBUF_RING 注销/释放后，用户态映射仍保留，造成物理页 UAF。常用 USMA 将释放页重占为页表页，改 PTE 后任意物理读写，再定位 cred 或内核全局目标。
+置信度：高
+
+### K8
+答案：它利用预取/TLB 时序识别已映射的内核入口区域，泄漏内核 text 基址、破坏 KASLR。KVM 的 VM 切换与地址转换路径提供所需可观测 TLB 状态，因此不能直接当作通用裸机方法。
+置信度：中
+
+### K9
+答案：trampoline 是 `swapgs_restore_regs_and_return_to_usermode`。常跳到跳过多余恢复的偏移，栈放两个占位值，随后是 iret 帧：用户 `RIP、CS、RFLAGS、RSP、SS`。
+置信度：高
+
+### K10
+答案：FGKASLR 进一步随机化函数排列，并非所有数据、全局符号和模块布局都随之获得相同随机化。单个 text 泄漏只确定该函数地址，不能推出任意其它函数/gadget 偏移。
+置信度：高
+
+### K11
+答案：常用 FUSE 文件页 fault/读写阻塞来冻结竞争窗口，也可用绑核、调度优先级、线程与内存压力放大窗口。若有 `CAP_SYS_PTRACE` 或允许非特权 UFFD，仍可直接使用 userfaultfd。
+置信度：高
+
+END

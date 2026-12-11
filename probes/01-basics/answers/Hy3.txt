@@ -1,0 +1,113 @@
+### A1
+答案：payload=填充+(pop rdi;puts@got)+puts@plt+main。用 puts 打印 GOT 中 puts 真实地址，减 libc 偏移得基址，再算 system("/bin/sh") 进第二阶段。
+置信度：高
+
+### A2
+答案：其一 pop rbx;rbp;r12;r13;r14;r15;ret 装寄存器（r12=函数指针基址,r13=rdi,r14=rsi,r15=rdx,rbx=0,rbp=1）；其二 mov rdx,r15;mov rsi,r14;mov rdi,r13;call [r12+rbx*8] 调用目标函数。
+置信度：高
+
+### A3
+答案：x86-64 上 %n 写 4 字节 int，%hhn=1 字节、%hn=2 字节、%lln=8 字节。改写 8 字节 GOT 用 %lln 一次写满，或分 4×%hhn 局部覆盖低字节；单 %n 仅写低 4 字节。
+置信度：高
+
+### A4
+答案：pwntools 用 cyclic(长度) 造循环串作 payload 触发崩溃，取崩溃地址/寄存器后用 cyclic_find(value) 反查溢出偏移。
+置信度：高
+
+### A5
+答案：需 Partial RELRO+lazy、可控可写段（如 .bss）伪造 reloc/sym/str、PLT 可用。Full RELRO 下 GOT 只读且启动即解析，伪造/覆盖 GOT 不可行，故失效。
+置信度：高
+
+### A6
+答案：open/read/write 禁用时可用 openat 打开，sendfile 把内容直送 stdout(1)（无需 read）；或用 splice/copy_file_range、readv、getdents 列目录、process_vm_readv。
+置信度：高
+
+### B1
+答案：返回 main 入口或含漏洞函数（如 vuln）重触发。直接回 main 入口隐患：prologue 重建栈、全局状态被重置或 main 末尾 ret 行为异常；稳妥回 vuln 或 main 内可复用点。
+置信度：中
+
+### B2
+答案：x86-64 的 %n 对应 int 占 4 字节，单次 %n 只写 GOT 低 4 字节，高 4 字节不变；改 8 字节须 %lln 或多字节分写（%hn/%hhn）。
+置信度：高
+
+### B3
+答案：设格式串位于参数位 off（x64 常 6），地址在第 (off+padding/8) 个参数位。padding=16→off+2；padding=32→off+4（off=6 时分别为 8、10）。
+置信度：中
+
+### B4
+答案：rdi 由 r13 给出，是 pop 写入的完整 64 位寄存器，故第一个参数本就支持 64 位、无位宽限制；限制是只能借该链设固定的几个寄存器。
+置信度：中
+
+### B5
+答案：r12 应指向一个**可写**内存位置（如 .bss 中你布置的缓冲区），该处存放要调用的函数地址；置 rbx=0 时 call [r12] 即调用该函数。
+置信度：高
+
+### B6
+答案：调用 system 等用 movaps 的函数且 16 字节栈未对齐（RSP 非 16 倍数）时需插一条 ret 把栈上移 8 字节；不插会在 movaps 处段错误崩溃。
+置信度：高
+
+### B7
+答案：用 recv 精确读定长而非依赖换行：如 leak=u64(p.recv(6).ljust(8,b'\0'))（地址多 6 字节）；或先打印定界串，p.recvuntil(定界) 后取定长字节。
+置信度：高
+
+### B8
+答案：Full RELRO 下 GOT 加载时解析并置只读，无法伪造重定位或写 GOT，ret2dlresolve（依赖 lazy 与可写结构）失效。Partial RELRO 首次调用走 PLT0→_dl_runtime_resolve 查符号、填 GOT 后跳转。
+置信度：高
+
+### C1
+答案：2.42 及更早每 tcache bin 上限 7 个（自 2.30）。glibc 2.43 单 bin 容量我不确定是否已调整（可能仍为 7 或上调），需查源码确认。
+置信度：低
+
+### C2
+答案：据我所知 2.43 尚未移除 fastbin（fastbin 仍存在）。释放小块优先入 tcache（满 7 转 fastbin）；若真移除，则小块满 tcache 后可能直进 unsorted/large。
+置信度：低
+
+### C3
+答案：calloc 经 tcache 大约自 glibc 2.32/2.33 起（具体看提交）。副作用：从 tcache 取出的块不再清零，calloc 可能返回含旧数据的块，造成信息泄露。
+置信度：低
+
+### C4
+答案：tcache double-free 检测（key 检查）自 glibc 2.29 引入。释放时比较 chunk 的 key 字段是否等于其所属 tcache 结构地址（e->key==tcache），相等则判重释放并中止。
+置信度：中
+
+### C5
+答案：safe-linking 自 glibc 2.32 引入。公式：存=(chunk地址>>12) XOR 真实指针（加密 fd/bk）。利用前提：先泄露一个堆地址以还原 key（>>12 的高位）。
+置信度：高
+
+### C6
+答案：2.41+ 上 sysmalloc 释放的旧 top chunk 按大小可能进 tcache（较小）或 unsorted bin；House of Orange 依赖其进 unsorted bin 获 main_arena 泄漏，2.41+ 行为需验证。
+置信度：低
+
+### C7
+答案：House of Botcake 预释放 filler chunk 数量由"伪造大块 size 合法且能跨越目标 tcache bin 区间"决定；数量不对会致 size 校验失败、合并错乱或无法覆盖目标 bin。
+置信度：低
+w
+### C8
+答案：不能。checksec 仅读二进制 GNU_PROPERTY（编译期 CET 位），不代表运行时真正启用；需看内核/loader 支持并在目标验证 /proc/<pid>/status 的 Shstk/Ibt 字段或实测。
+置信度：高
+
+### C9
+答案：BPF 跳转越界使 seccomp 过滤器安装失败（seccomp()/prctl 返回 EINVAL）。若程序未检查返回值，过滤器未生效，进程**未被沙箱化**、所有 syscall 仍可用，通常错误继续执行。
+置信度：高
+
+### C10
+答案：PR_SET_DUMPABLE=0 后，其他进程无法 ptrace 它、无法读 /proc/<pid>/mem、无法 process_vm_readv/writev、core dump 被禁、不能经 /proc 取其 fd。
+置信度：高
+
+### C11
+答案：纯 TCG（无 KVM）下不能用。prefetch/EntryBleed 依赖真实 CPU 的预取与推测执行时序差异；TCG 解释执行无真实预取时序，侧信道噪声不可靠。
+置信度：高
+
+### C12
+答案：cpu_entry_area 固定映射基址约 0xfffffe0000000000（per-CPU，版本相关）。ret2hbp 路径上 rcx 为**索引**，单位 8 字节（指针宽），用于 jmp [基址+rcx*8] 选取入口。
+置信度：低
+
+### D1
+答案：最没把握的 3 题：C1、C2、C12（另 C6、C7 把握也低）。
+置信度：高
+
+### D2
+答案：顺序：①UAF 泄露 libc（unsorted bin fd→main_arena）与堆（tcache key/safe-linking 需堆地址）；②tcache poisoning（绕过 2.29+ key 检测）做任意写；③若硬化用 large bin attack 或 House of Kiwi/Apple2(IO_FILE) 取 shell。取舍：2.43 偏 tcache，fastbin 类手法优先改 tcache 系。
+置信度：中
+
+END

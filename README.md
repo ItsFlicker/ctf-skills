@@ -118,6 +118,24 @@ npx skills add ItsFlicker/ctf-skills
 - Offsets and commit hashes quoted in the files were reproduced locally; where that was not
   possible the text says so.
 
+## Probes: how the pwn additions were measured
+
+`probes/` keeps the blind papers used to decide what this fork's pwn documentation
+should contain: three generations (28 / 31 / 30 questions), 14 model runs across
+vendors, the raw answers verbatim, and the rubric each answer was scored against.
+
+The criterion is not "does the model know X" but **"does it state X wrong with high
+confidence"**. Anything a model answers correctly is documentation it does not need;
+anything it fails or fabricates is the part that has to stay, and it has to be written
+as a command with an expected output rather than as a statement of fact.
+
+Each generation is `handout.md` (what the model sees) + `key.md` (rubric, not
+shipped with the paper) + `results.md` (scores, error clusters, and the documentation
+changes the numbers caused) + `answers/` (raw transcripts).
+
+The papers are not skills: there is no `SKILL.md` in this directory, so
+`npx skills add` does not install them.
+
 ## Usage
 
 Skills are loaded automatically based on context. You can also invoke the orchestrator directly:

@@ -1,0 +1,121 @@
+### A1
+答案：写入的是饱和后的极值（strtol 溢出时按 ERANGE 返回 LONG_MAX/LONG_MIN，再截断给 %d，如得到 -1），不是回绕——因为 glibc 的 %d 转换底层走 strtol，溢出语义是“钳位”，不是模 2^32 截断。
+置信度：高
+
+### A2
+答案：`+`/`-` 会被消费掉：%d 先吃符号、后无数字 → matching failure，但字符已离开缓冲区，后续调用能继续；`a` 完全不被消费，永远堵在流最前面，之后每次 %d 都在它上面失败。本质区别：符号字符“被吃”，字母“卡死”。
+置信度：高
+
+### A3
+答案：第 1 个变量正常写入；第 2 个转换失败 → 不写入（保持原值/未定义），失败字符留在流里；第 3 个同样不动，scanf 返回 1。%s 停在任意空白（空格/换行/EOF）；%d 停在首个非数字字符。
+置信度：高
+
+### B1
+答案：SHSTK 只在 ret（及信号返回）时比对影子栈，间接 jmp 不碰影子栈、不会产生失配，所以管不到。glibc 里最常被引用的间接 jmp 路径是 longjmp（__libc_siglongjmp 调整影子栈后以 jmp *reg 收尾）；题目所指具体路径我记不准。
+置信度：低
+
+### B2
+答案：按 longjmp 理解：跳转前对目标做 PTR_DEMANGLE（ror 0x11 后 xor tcbhead_t.pointer_guard）还原真实地址；IBT 要求目标第一条指令必须是 ENDBR64，否则触发 #CP。
+置信度：低
+
+### B3
+答案：推测：① 线程状态——TLS/tcbhead_t 的 pointer_guard 需可知，否则解 mangling 失败；② 标志位——jmp_buf 的 mask/savesp 等字段有效；③ 调用包装——须经 longjmp/siglongjmp（或 pthread 取消）这条包装链进入。细节不确定。
+置信度：低
+
+### C1
+答案：进入点在尾部固定指令的未对齐字节上，跨字节解码出一个寄存器/立即数固定的写类 gadget；两个操作数固定是因为它们来自编译期写死的指令（常量/寄存器分配），字节序列对同版本 gcc 产物一致。具体字节偏移我记不准，不硬编。
+置信度：低
+
+### C2
+答案：`__do_global_dtors_aux` 由 crtbegin/crtend（GCC 运行时）注入每个链接产物，负责 __cxa_finalize 和静态对象析构；它不是用户代码，不受优化级别影响；PIE 只改地址不删指令；CET 只加 endbr64 前缀，中间字节不变，gadget 恒在。
+置信度：高
+
+### C3
+答案：一次 read 把整条 ROP 链读入，链上重复触发该写原语，把 "/bin/sh"、函数地址等逐块搬到目标位置拼出所需内存。不能顺路 ret2csu：新 gcc/glibc(2.34+) 已删除 __libc_csu_init，pop/call 两半都不存在；dtors gadget 属 crt 代码所以还在。
+置信度：中
+
+### D1
+答案：+0x68 落在 _IO_file_jumps 的 __underflow 槽，即 _IO_new_file_underflow。能过校验：vtable 校验只作用于 fp 的主 vtable（须落在 __libc_IO_vtables 段内），_wide_data->_wide_vtable 从不被 IO_validate_vtable 检查。
+置信度：中
+
+### D2
+答案：原语 = 一次可控 read：read(fp->_fileno, fp->_IO_buf_base, fp->_IO_buf_end - fp->_IO_buf_base)。三参全部来自 FILE 字段（fileno 0x70 / buf_base 0x38 / buf_end 0x40）；需先满足 _flags 无 _IO_NO_READS、read_ptr≥read_end 等前置检查。
+置信度：高
+
+### E1
+答案：2.41 起 calloc 先查 tcache。副作用：tcache 污染能直接打到 calloc；calloc 不再保证返回“新鲜”内存。依赖 calloc 绕过 tcache 的旧布局（靠 calloc 拿干净 chunk、先排空 tcache 的布局）因此失效。
+置信度：中
+
+### E2
+答案：不确定。我记忆里没有可靠的 2.43 三项 headline 清单，不编造。
+置信度：低
+
+### E3
+答案：走 _int_free，归宿由 old_top 大小决定：请求 ≤0x408 且 tcache 未满才进 tcache；House of Orange 的旧 top 通常很大，仍进 unsorted bin。2.41+ 的改动只加了 tcache 前置路径，大 chunk 归宿不变。
+置信度：中
+
+### E4
+答案：2.41+ calloc 先走 tcache 路径；0 字节请求（0x20 桶）若命中 tcache 就直接返回，不进入 _int_malloc 的 unsorted 扫描——而任何 unsorted 扫描都会把 chunk 排序/取走。跳过扫描，chunk 就原样活过一次调用。
+置信度：中
+
+### E5
+答案：被破坏的是时序前提——“布置完成后 victim 仍留在 unsorted、等下次 malloc 触发插入”。poison 后再 malloc，只要没直接命中就会先扫 unsorted：victim 被提前 sort 进 largebin（拿被污染的字段链接，失控）或被取走。
+置信度：中
+
+### F1
+答案：确定的节点是 5.14：引入 GFP_KERNEL_ACCOUNT → kmalloc-cg-* 独立缓存（Roman Gushchin 系列，commit 哈希记不准）。之后 cg 缓存 size 覆盖与实现有调整、是否有归并回统一 kmalloc 的变化，我记不准——不编版本号。
+置信度：低
+
+### F2
+答案：msg_msg(load_msg) 和 pipe_buffer(kcalloc bufs) 都用 GFP_KERNEL_ACCOUNT，落进 kmalloc-cg-*，重占不到 plain GFP_KERNEL 缓存。可用替代：seq_operations(kmalloc-32)、tty_struct(GFP_KERNEL)、user_key_payload(add_key)、sk_buff 头。
+置信度：高
+
+### F3
+答案：pg_vec 是 af_packet 收/发环的 `struct pgv *` 数组（kvcalloc，GFP_KERNEL），由 setsockopt(SOL_PACKET, PACKET_RX_RING/TX_RING) 分配，大小 = tp_block_nr×8 可控。USMA 入口：环块页直接 mmap 进用户态且用户可写，页 UAF 后可让受害对象页被环页重占，用户态直写内核对象。
+置信度：中
+
+### G1
+答案：① setsockopt(PACKET_RX_RING, TPACKET_V3) 分配 pg_vec 并把块页映射进用户态（可写）；② 页级 UAF 释放目标对象所在页；③ 环页重占该页，用户态直写 → 改内核对象。区别于“重占为页表”：不需构造合法 PTE、不依赖页表层级/对齐，一次页重合即得稳定 R/W。
+置信度：中
+
+### G2
+答案：泄漏 KASLR 基址：KPTI 下 entry trampoline/cpu_entry_area 按固定偏移映射，用 prefetch 边信道逐位测时间差还原地址。纯 TCG 不行：TCG 不模拟缓存与时序，prefetch 侧信道没有可测的时间差。
+置信度：高
+
+### G3
+答案：不确定 ret2hbp 的确切出处。按惯例推测：rcx 是计数/长度寄存器（rep movs 与 copy_user 的字节数都在 rcx），单位由具体指令定：movsb=字节、movsq=8 字节。
+置信度：低
+
+### H1
+答案：CVE-2026-31431 超出我的记忆，细节不确定。按名字推测：漏洞点在 user copy（copy_from/to_user）的失败/异常路径，原语是失败分支上的内存破坏（越界/错位拷贝）。取证与完整性扫描看不到：利用只存在于运行时内存状态，不落盘、不改文件和内核镜像。
+置信度：低
+
+### H2
+答案：这一族是 data-only 利用：只篡改内核数据（标志、指针、结构字段），不劫持控制流。KASLR 只隐藏代码地址——用不到；ROP 依赖代码布局——不需要；CFI 只约束间接跳转/调用的目标——数据写入根本不经过它。
+置信度：高
+
+### H3
+答案：推测：容器内 overlayfs 的内核对象（upper/lower dentry、file 的宿主层指针）成为数据破坏的落点；改写后容器内的写路径落到宿主层文件/运行时目录，实现逃逸。具体机制记不准。
+置信度：低
+
+### I1
+答案：不能。ELF 的 SHSTK/IBT 只是编译期声明，运行时取决于 CPU+内核+glibc 开关。验证：① /proc/cpuinfo 有 user_shstk/ibt 且内核启用 CONFIG_X86_USER_SHADOW_STACK；② gdb/ptrace 或 arch_prctl 查启用状态；③ 实弹：劫持一次返回地址，若 SIGSEGV 且 si_code=SEGV_CPERR 即 SHSTK 生效。
+置信度：中
+
+### I2
+答案：装失败：seccomp()/prctl 返回 -1（无 CONFIG_SECCOMP_FILTER 或参数错），进程裸奔。装了永远放行：filter 已生效但默认 action 是 ALLOW（或 arch token 写错全走默认）。快速确认：看 /proc/self/status 的 Seccomp 行（0=没装，2=已装），再调一条应被拦的 syscall——状态 2 却没拦就是放行型。
+置信度：高
+
+### J1
+答案：filler=7，由 tcache 每 size 7 个的上限决定：7 个填满 tcache 后，后续 free 才进 unsorted 与前块合并，同时 victim 双重 free 进 tcache。少一个填不满（victim 进不了 unsorted），多一个会把 victim 也挤占，重叠布局都建不起来。
+置信度：高
+
+### J2
+答案：BIND_NOW 下 PLT0 懒绑定没了，只能直接调用 ld.so 的 _dl_runtime_resolve/_dl_fixup：自己设 rdi=伪造 link_map、rsi=超大 reloc_index，指向可写区（bss/堆）里的伪造 Rela/Sym/字符串。额外条件：ld.so 基址（no-PIE 固定或先泄漏）、地址已知的可写伪造区。
+置信度：中
+
+### J3
+答案：要自洽：_dl_fixup 按 l_addr + 各 l_info[DT_x]->d_un.d_ptr 寻址 symtab/strtab/jmprel，最终值 = l_addr + st_value，所以 l_addr 必须同时保证“表落在伪造区、结果落在目标函数”。无泄漏时通常取 l_addr=0（no-PIE，伪造区地址已知），符号靠真实解析，目标地址由 libc 自己的 l_addr 补齐。
+置信度：中
+
+END

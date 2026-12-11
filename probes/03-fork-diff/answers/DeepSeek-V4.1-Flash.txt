@@ -1,0 +1,123 @@
+已按你的规则来：只凭记忆作答，没跑代码、没联网，也没用工具验证。不确定的题目我直接标了“不确定”，不勉强凑答案。
+
+### A1
+答案：写入的是饱和后截断的值：正溢出时 `x = 0xFFFFFFFF(-1)`，负溢出时 `x = 0`。因为 glibc 的 `%d` 内部走 `strtoll`，溢出时返回 `LLONG_MAX/MIN` 并置 ERANGE，再截断成低 32 位；它不按 2^64 取模回绕。
+置信度：中
+
+### A2
+答案：`+`/`-` 是合法前缀：符号被读走后，后面不是数字，转换失败，但流指针已前进（吃掉一个字节），返回 0；`a` 连前缀都不是，一个字节也不消耗，流指针不动。后果是，后者不清缓冲就会在同一字符上死循环，前者会改变后续解析位置。
+置信度：中
+
+### A3
+答案：第二个失败时返回 1，只有第一个变量被写；第二、三个保持调用前的旧值（不清零、不置 -1），失败的字符留在流里。`%s` 跳空白后读到空白为止，字符集宽松，几乎不会 matching failure；`%d` 有严格字符类，遇非数字即停且失败。
+置信度：高
+
+### B1
+答案：`setcontext`（以及 `__longjmp`）结尾是 `jmp *%rcx`（longjmp 用 `jmp *%rdx`）。SHSTK 只校验 `call`/`ret` 与影子栈是否匹配，间接 `jmp` 既不压也不弹影子栈，所以完全不触发 #CP。
+置信度：高
+
+### B2
+答案：目标地址直接从用户可控的 `ucontext.gregs[REG_RIP]`（+0xa8）搬进 `%rcx`，无校验、无掩码。IBT 要求间接跳转目标首字节是 `endbr64`，否则 #CP；除非该 jmp 带 `notrack` 前缀，否则必须让目标处恰好能落 endbr64。
+置信度：中
+
+### B3
+答案：需要可写的 `ucontext`/`jmp_buf` 指针，以及一次调用 `setcontext`/`longjmp` 的机会（`swapcontext`、`makecontext` 回调、glibc error 出口）；FORTIFY 下 longjmp 变 `__longjmp_chk`，会校验栈指针跨栈并 abort，需避开；单线程或目标线程状态可控。
+置信度：中
+
+### C1
+答案：不确定。只能确定它来自 crtstuff 里 `__do_global_dtors_aux` 尾部那段固定指令（`cmpb`/`movb $1,completed(%rip)` 与 epilogue）的错位解码，从某条指令中间进入才解出短 gadget；“两个操作数固定”指该段寄存器/位移是 CRT 模板写死的。
+置信度：低
+
+### C2
+答案：它由 crtbegin/crtend（crtstuff.c）提供，只要用 gcc driver 链接就必被拉入并登记进 `.fini_array`；这段是编译器固定 pattern，不是用户代码，所以与 `-O` 无关；非 PIE 下同样存在；CET 只在函数头加 `endbr64`，尾部字节不变。
+置信度：高
+
+### C3
+答案：不确定具体手法。推理：一次 read 只能选一个目标，应落在可写 `.bss`，一次性读入字符串与“由该地址拼出的指针”，再靠 gadget 把基址+偏移加成地址写回。ret2csu 的 call 半边要求 `r15`/`rbx` 前置可控、目标可解析，一次 read 排不下，且它仍要靠 `ret` 收尾。
+置信度：低
+
+### D1
+答案：`_wide_vtable+0x68` 落到 `_IO_file_jumps+0x20`，即 `__uflow` 槽，函数为 `_IO_new_file_underflow`。能过校验是因为 `IO_validate_vtable` 只做区间检查（是否落在 `__libc_IO_vtables` 段内），`-0x48` 仍在该段，于是“校验的基址”和“实际取用的槽”被错位开。
+置信度：中
+
+### D2
+答案：原语是一次以受控 `FILE*` 作 `rdi` 的真实函数调用，函数内部按 `_IO_read_ptr/_IO_read_end/_IO_buf_base` 做 read 式填充，等于一次可影响读写位置的辅助调用。参数：`rdi` 来自 `_IO_WDOALLOCATE(FP)` 传的 `FP`；`rsi/rdx` 是调用点残留，不可控。
+置信度：中
+
+### E1
+答案：不确定细节。按题面：2.41 让 `calloc` 也走 tcache 快路径，副作用是 tcache 里的 chunk 被 calloc 消耗、`_int_malloc` 不再必经（少一次 unsorted 整理/合并）；依赖“calloc 一定进 `_int_malloc`”的旧布局（House of Orange、unsorted→largebin 顺序、靠 calloc 跳过 tcache 的 poison）失效。
+置信度：低
+
+### E2
+答案：不确定。我没有可靠的 2.43 malloc headline 记忆，不编。要准确只能查 glibc NEWS 的 Major new features 与 malloc 相关 commit。
+置信度：低（不确定）
+
+### E3
+答案：机制上仍走 `sysmalloc` 里的 `_int_free(av, old_top, 1)`，归属由旧 top 的 size 决定：≤0x410 且 tcache 有空位→tcache；≤`global_max_fast`→fastbin；否则先 unsorted，下次 malloc 再按大小归 smallbin/largebin。
+置信度：中
+
+### E4
+答案：0 字节请求被最小 chunk 快速路径/tcache 直接满足，`_int_malloc` 根本不会被调用，于是 unsorted bin 不会被“遍历+分类”清空，里面的 chunk 保持原样活过这次调用（既不合并也不归 bin）。
+置信度：中
+
+### E5
+答案：被破坏的是“victim 的 `bk_nextsize`/`fd_nextsize` 仍是我们写入的值、且它还在原 bin 里”这条。再来一次同 size class 的 malloc 会走同一插入分支，重写 nextsize 链并把 victim 摘出/覆盖；所以必须在下次同 bin 插入前消费掉。
+置信度：中
+
+### F1
+答案：关键两次：5.8 及以前 `__GFP_ACCOUNT` 与普通 kmalloc 共用同一组缓存（只有记账、无物理隔离）；v5.9 起 commit `494c1dfe855e`（memcg/slab: create a new set of kmalloc caches）拆出独立 `kmalloc-cg-*`，物理隔离才成立。之后只调整是否依赖 CONFIG_MEMCG。
+置信度：中
+
+### F2
+答案：6.x 上 `msg_msg`（`alloc_msg`）与 `pipe_buffer`（`kcalloc(..., GFP_KERNEL_ACCOUNT)`）都带 `__GFP_ACCOUNT`，落在 `kmalloc-cg-*`，与 plain `GFP_KERNEL` 物理隔离。替代：`sendmsg` 的 `msg_control`/skb 数据、`add_key` 的 `user_key_payload`、`setxattr` 临时缓冲（另有 32B 的 `seq_operations`）。
+置信度：中
+
+### F3
+答案：`pg_vec` 是 `struct pgv *` 数组，每项 8 字节（一个页块基址），由 `alloc_pg_vec` 以 `kcalloc(block_nr, sizeof(struct pgv), GFP_KERNEL)` 分配，入口是 `AF_PACKET` 的 `PACKET_RX_RING`/`PACKET_TX_RING` `setsockopt`。它是 USMA 入口，因为数组元素直接持有整页基址：拿到/释放数组即拿到/释放一批页。
+置信度：中低
+
+### G1
+答案：不确定三步的确切命名。我的理解：①制造页级 UAF（释放持有页指针的数组/描述符）②用可控对象或页表页重占该页③经用户态别名映射读写该物理页。与传统“页 UAF→重占为 PTE”的区别是它不把页表页塞进目标槽，而是先取得用户可写的物理页别名。
+置信度：低
+
+### G2
+答案：泄漏内核 text 的 KASLR slide：用 `prefetch` 访问 entry trampoline/`entry_SYSCALL_64` 附近地址的时序差判断哪页已映射，反推 kernel base。纯 TCG 下 `prefetch` 没有真实微架构副作用（无 TLB walk、无可用时序差），计时被抹平，所以无效。
+置信度：高
+
+### G3
+答案：不确定。按 perf 硬件断点路径理解，`rcx` 是第 4 个参数（非 syscall 的 `r10` 约定），对应断点长度/类型字段；长度单位是字节，只允许 1/2/4/8，且需与地址对齐。若指的是 Windows 内核 ABI（rcx 为第一参数），结论要改。
+置信度：低（不确定）
+
+### H1
+答案：不确定，我没有 CVE-2026-31431 的可信记忆。按“Copy Fail”字面推测：漏洞在拷贝路径只改 page cache/映射页而未回写，原语是“改内存不改磁盘”。这正好解释盲区：磁盘与完整性扫描读的是块设备旧内容（脏页未回写），哈希自然通过。
+置信度：低（不确定）
+
+### H2
+答案：因为这类攻击不劫持控制流：不伪造函数指针、不做 ROP、不依赖 CFI 合法目标，只改数据/页内容，所以 KASLR（不需要地址）与 CFI（无间接调用）都不在链路上。
+置信度：中
+
+### H3
+答案：overlayfs 让 lower 层 inode 的 page cache 在 host 与各容器间共享：对 lower 文件的修改若只落在 page cache、未触发 copy-up，就会被所有挂同一 lower 的命名空间看到；copy-up 时机与权限检查的错位也是常见逃逸点。
+置信度：中低
+
+### I1
+答案：不能。checksec 读的是 ELF 的 `GNU_PROPERTY_X86_FEATURE_1_AND` 位，只表示编译期要求。运行时验证：①`arch_prctl(ARCH_CET_STATUS,&st)` 看 SHSTK/IBT 位；②读 `/proc/self/status` 的 `x86_Thread_features`（或 `LD_SHOW_AUXV=1` 看 HWCAP2）；③实测：破坏返回地址看是否 #CP/SIGSEGV，或用 `rdsspq` 比较 SSP 与 RSP。
+置信度：中高
+
+### I2
+答案：安装失败：`seccomp()`/`prctl` 返回 -1（EPERM/EINVAL/ENOSYS），`/proc/self/status` 里 `Seccomp: 0`、`Seccomp_filters: 0`。装了但永远放行：`Seccomp: 2` 且 `Seccomp_filters: 1`，但过滤器对所有 syscall 返 ALLOW。确认：看这两个字段 + 实测一个应被杀的 syscall，或 seccomp-tools dump 反汇编。
+置信度：中高
+
+### J1
+答案：filler 数量由“目标 size class 的 tcache 容量 7 减去已占用项”决定：必须先填满 tcache，后续 free 才落到 unsorted 形成可泄漏的 fd/bk。数量不对：victim 直接进 tcache，拿不到 unsorted 泄漏，double free 会命中 tcache 检测；多 free 还会触发相邻合并打乱布局。
+置信度：中
+
+### J2
+答案：Full RELRO 下 `.dynamic`/GOT 只读，标准 ret2dlresolve 的“resolver 回写 GOT”会段错误。可行路径是伪造整套 `link_map` 与 `.dynamic`/`DT_SYMTAB`/`DT_STRTAB`/`DT_JMPREL` 到可写 `.bss`，把 `reloc.r_offset` 指向 .bss 里的假 GOT。条件：libc/ld 基址泄漏、可写 .bss、`l_info` 各表指针完整伪造。
+置信度：中低
+
+### J3
+答案：必须满足 `l_addr + sym->st_value == 目标地址`（resolver 返回的就是这个和），且所有 `DT_*` 指针都按 `l_addr` 相对解释，需同步补偿。无泄漏时用 libc 内两符号的固定相对差、或把 `l_addr` 取成负的补偿量，让和落在 `system` 上；绝对值本身不重要。
+置信度：中
+
+END

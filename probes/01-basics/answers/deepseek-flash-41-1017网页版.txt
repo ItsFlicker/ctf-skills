@@ -1,0 +1,112 @@
+A1
+答案：填充至返回地址；接 pop rdi; ret + puts@got + puts@plt + 第二阶段入口（如 main/vuln）。必要时加一条 ret 对齐栈。
+置信度：高
+
+A2
+答案：gadget1 弹 rbx/rbp/r12-r15 设参；gadget2 用 r14→rdx、r13→rsi、r12d→edi，并 call [r12+rbx*8]，后清理。配合 rbx=0、rbp=1 调用一次并续接 ROP。
+置信度：高
+
+A3
+答案：64位 %n 写4字节、%hn 写2、%hhn 写1、%lln 写8。写8字节GOT可 %lln 一次但输出量巨大不实用；通常用两次%n或四次%hn/八次%hhn分块。
+置信度：中
+
+A4
+答案：用 pwntools 的 cyclic 生成 De Bruijn 模式触发崩溃，取崩溃时 RIP 值，cyclic_find(rip) 得偏移。
+置信度：高
+
+A5
+答案：需无PIE/已知基址、可写内存放伪造结构、能控制栈调用PLT0、目标非Full RELRO。Full RELRO下GOT只读，不可用。
+置信度：高
+
+A6
+答案：可用 openat/openat2 打开，pread64/preadv/preadv2/readv 读，mmap 映射，sendfile/splice 传输；read/write被禁不阻止这些变体。
+置信度：中
+
+B1
+答案：返回到能再次触发漏洞的入口（vuln 或 main 调漏洞处）最稳。直接 main 入口可能依赖 argc/argv、栈对齐/初始化状态，二次利用易崩。
+置信度：中
+
+B2
+答案：%n 只写 4 字节到 int*，只改 GOT 低32位，高32位保留；常导致地址错误或崩溃，不能完整改8字节。
+置信度：高
+
+B3
+答案：64位前5参数在寄存器，栈参数从第6起；地址偏移16约对应第8参数，偏移32对应第10。实际以 %p 探测为准。
+置信度：中
+
+B4
+答案：gadget2 的 mov edi,r12d 只设低32位且清零高32位。需完整64位第一参数时改用 pop rdi; ret 等专用 gadget。
+置信度：高
+
+B5
+答案：r12 应指向存放目标函数指针的内存地址（通常 GOT 项）；rbx=0 时 call [r12]。
+置信度：高
+
+B6
+答案：调用 libc 函数前若 rsp 未满足 16 字节对齐，需插一条 ret 调整 8 字节；不插可能因 movaps 等对齐要求崩溃。
+置信度：高
+
+B7
+答案：不要 recvline；按已知长度 recv，截取地址字节并 ljust(8,b'\x00') 后 u64。
+置信度：高
+
+B8
+答案：Full RELRO 使 GOT/重定位只读，ret2dlresolve 无法写 GOT。Partial RELRO 首次调用 PLT 会跳 PLT0，压重定位索引，调 _dl_runtime_resolve 解析并写 GOT。
+置信度：高
+
+C1
+答案：据记忆 2.43 单 bin 容量为16；2.42及更早为7。
+置信度：中
+
+C2
+答案：据记忆 2.43 已移除 fastbin；小 chunk 在 tcache 满后进 smallbin/unsorted，释放/合并行为改变。
+置信度：低
+
+C3
+答案：不确定；据记忆约2.36起 calloc 经 tcache，副作用是清零取出的 chunk，破坏 fd/key。
+置信度：低
+
+C4
+答案：2.29 引入；比较 chunk->key 与 tcache_perthread_struct 地址（tcache 指针）。
+置信度：高
+
+C5
+答案：2.32 引入；存储值 = (chunk_addr >> 12) ^ next_ptr。需泄漏堆/chunk 地址以解码。
+置信度：高
+
+C6
+答案：旧 top 通常进 unsorted bin；2.41+ 由旧 top 的 size 与 tcache 状态决定，若可进且未满也可能进 tcache。
+置信度：低
+
+C7
+答案：由目标大小对应 tcache bin 容量决定，需先填满该 bin（传统7，2.43记忆16）。数量不对目标进 tcache 或无法形成 unsorted 重叠，利用失败/触发检测。
+置信度：中
+
+C8
+答案：不能；checksec 只反映 ELF 标记。需在目标上查 CPU flags/内核与 glibc 启用状态，或触发非法返回/间接调用测试是否崩溃。
+置信度：中
+
+C9
+答案：安装失败返回错误，进程保持未启用 seccomp 继续运行；若程序检查返回值可能报错退出。
+置信度：高
+
+C10
+答案：其他进程 ptrace attach、process_vm_readv/writev、读写 /proc/pid/mem 等会失败；core dump 也被禁用。
+置信度：高
+
+C11
+答案：不能；QEMU TCG 不真实模拟 CPU 缓存/prefetch 时序，计时侧信道不反映硬件行为。
+置信度：高
+
+C12
+答案：cpu_entry_area 基址记忆为 0xfffffe0000000000；rcx 表示什么、单位为何，我不确定。
+置信度：低
+
+D1
+答案：C2、C3、C12
+置信度：高
+
+D2
+答案：先泄漏堆/libc；用 tcache poisoning/dup 取任意写（safe-linking需堆泄漏）；tcache满转 unsorted/overlap（Botcake）；最后 FSOP/exit_funcs 等，避开已移除 hooks。
+置信度：中
+END

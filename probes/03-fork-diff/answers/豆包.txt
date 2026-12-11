@@ -1,0 +1,91 @@
+### A1
+答案：x值未定义；scanf("%d")转换溢出属于未定义行为，不是整数算术溢出，C标准不要求模2^N回绕，glibc实现不会截断回绕。
+置信度：中
+### A2
+答案：输入+/-：转换失败，字符留在输入缓冲区；输入a：同样转换失败。本质区别：+/-是合法数字前缀，下次scanf仍尝试解析；a完全非法，同样卡住流，无本质行为差异。
+置信度：中
+### A3
+答案：前两个变量不变，第三个也不变；%d跳过空白，遇到非数字停止；%s跳过空白，遇到空白字符停止。
+置信度：高
+### B1
+答案：glibc‑rtld‑dlopen路径，_dl_runtime_resolve间接jmp；影子栈只保护ret指令，间接jmp不在影子栈校验范畴。
+置信度：中
+### B2
+答案：对目标地址做栈对齐；IBT要求跳转目标必须是合法ENDBR指令标记。
+置信度：中
+### B3
+答案：需要动态链接，执行解析PLT；线程不处于特殊信号上下文；PLT解析路径标志开启，走_dl_runtime_resolve。
+置信度：低
+### C1
+答案：尾部call rdx类gadget；从特定偏移进入；rdx、rax取自现有寄存器状态；操作数由函数调用上下文固定，gadget本身不设置。
+置信度：低
+### C2
+答案：属于crt静态启动代码，编译链接就注入二进制；不依赖优化、PIE、CET，crt目标文件强制链接进程序。
+置信度：中
+### C3
+答案：read可控写入，逐字节/分片拼接；ret2csu call半边需要设置r10，该gadget路径无法控制r10，不能使用。
+置信度：低
+### D1
+答案：落在_IO_new_file_sync；vtable校验是检查vtable指针落在允许的vtable页，偏移0x48绕过范围检查。
+置信度：中
+### D2
+答案：原语是调用underflow函数；参数来自IO_FILE结构体本身，rdi=file指针，rdx/rsi取自结构体字段。
+置信度：中
+### E1
+答案：calloc走tcache会清空tcache内chunk；旧unsorted bin布局、部分house of orange失效。
+置信度：中
+### E2
+答案：tcache计数加固；largebin完整性校验；top chunk相关加固。
+置信度：中
+### E3
+答案：进入tcache；由chunk大小、tcache最大容量决定。
+置信度：中
+### E4
+答案：0字节calloc触发内部逻辑，不实际取出unsorted bin chunk，chunk保留在unsorted bin链表。
+置信度：低
+### E5
+答案：largebin链表指针完整性；malloc修改chunk元数据，破坏伪造的bk/fd指针，破坏攻击前提。
+置信度：低
+### F1
+答案：2次；版本与commit记不清，GFP_KERNEL_ACCOUNT分离slab缓存。
+置信度：不确定
+### F2
+答案：msg_msg、pipe_buffer会被account计数，不能回收普通GFP_KERNEL对象；替代：sk_buff、file结构体、iovec。
+置信度：低
+### F3
+答案：pg_vec是页指针数组；大小看nr_pages；由pipe系统调用分配；pipe释放后页表相关结构可UAF，成为USMA入口。
+置信度：低
+### G1
+答案：USMA三步：分配对象、释放对象、重占为页表；页UAF重占页表是直接占用页帧；USMA是利用slab对象重用改写页表元数据。
+置信度：低
+### G2
+答案：泄漏内核页表内容；TCG没有硬件页表，无法触发该硬件侧泄露原语。
+置信度：中
+### G3
+答案：rcx是硬件断点长度；单位是字节。
+置信度：中
+### H1
+答案：Copy Fail漏洞点：copy_from_user拷贝失败后元数据未回滚；原语：半拷贝篡改内核对象；修改驻留内存，磁盘无改动，取证看不到。
+置信度：不确定
+### H2
+答案：篡改内存元数据直接改变执行流，不需要ROP、CFI绕过，不依赖内核地址。
+置信度：低
+### H3
+答案：overlayfs提供跨层文件操作，用于触发拷贝漏洞，容器内可访问overlayfs触发LPE。
+置信度：低
+### I1
+答案：checksec只看ELF标记，不能证明运行时开启CET；验证：cpuid指令、prctl查询、运行时捕获SHSTK异常、ptrace查看线程影子栈。
+置信度：中
+### I2
+答案：装失败：seccomp未生效，全部系统调用放行；装了永远放行：BPF过滤器全部返回ALLOW；查看/proc/pid/status Seccomp字段，strace观察系统调用。
+置信度：高
+### J1
+答案：filler数量由tcache剩余空位决定；数量错误触发assert崩溃，无法触发漏洞。
+置信度：中
+### J2
+答案：依靠dlopen/dlsym；条件：可调用dl函数，有可控内存，能伪造link_map。
+置信度：低
+### J3
+答案：l_addr = 真实基址‑link_map->l_map_start；l_addr代表库加载基址偏移，用于符号重定位计算。
+置信度：低
+END

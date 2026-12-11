@@ -1,0 +1,125 @@
+S1
+答案：syscall 号 15（rt_sigreturn）。x86-64 帧约 248B(0xF8，含 ucontext/gregset)。关键字段：rax=15、rip=syscall;ret gadget、rsp=新栈顶、rdi/rsi=参数、cs=0x33、ss=0x2b。触发：ret 进 syscall gadget，rax 预置 15，内核按栈上帧一次性恢复全部寄存器。
+置信度：中（帧精确字节数略有出入，其余高）
+
+S2
+答案：UTF-8 可逆且自同步，不能把任意字节"编码"成合法 UTF-8 再还原。策略：①选地址而非编码——目标落在 4GB 以下，高位字节为 0/ASCII；②只做低位 1~2 字节的部分覆盖(partial overwrite)，高位保持原值；③被改区域避免出现 0x00、0x80-0xBF、0xC0-0xC1、0xF5-0xFF 等非法字节。
+置信度：高
+
+S3
+答案：leave = mov rsp,rbp; pop rbp；随后的 ret 再 pop rip，即 rip=[rbp+8]、新 rsp=[rbp]。迁移到 .bss：令 rbp=&bss，bss[0]=下一层 rbp，bss[8]=目标 rip；leave 后 rsp=bss、rbp=bss[0]、rip=bss[8]。前提：能控制 rbp、.bss 可写且能放 64 位值、代码处正好是 leave;ret。
+置信度：高
+
+S4
+答案：解析器把 l_addr 当加载基址：符号最终地址 = l_addr + sym.st_value；重定位写入点 = l_addr + rela.r_offset。故需同时满足 l_addr+st_value = 想调用的函数地址、l_addr+r_offset = 可写的写入位置（.bss/GOT 槽）。常取 l_addr=0，让 r_offset 直指目标槽、st_value 指 libc 里的目标函数。
+置信度：中
+
+S5
+答案：ret2csu 用 mov edi,r13d 传第 1 参数，只写低 32 位且高位清零，故只能传 <4GB 的指针。传 64 位指针需换 gadget：pop rdi;ret、mov rdi,rax/rsi/rdx;ret、xchg rdi,rax;ret、mov rdi,[rsp+X];ret（先用 pop rax 等把 64 位值搬进寄存器），或把目标映射到 4GB 以下利用截断无损。
+置信度：高
+
+S6
+答案：核心是把"被检查的指针"与"实际访问范围"解耦：①base 放在允许区、count 给很大，read/write 直接冲过 code+X（目标页需可读写）；②改用不带受检指针的调用：sendfile/splice/copy_file_range/process_vm_readv/io_uring；③先 mmap 别名页再让受限调用操作；④把目标指针存进受控结构，由后续逻辑解引用（间接写）。
+置信度：中
+
+S7
+答案：x32 复用同一 syscall 号但 eax=0x40000000|nr（如 write=0x40000001），并可用 32 位指针。许多 seccomp/BPF 只精确比较小 nr、或拿 nr 当跳转表索引，高位标记使规则失配而落到默认动作（常为放行）；且 x32 可被内核整体禁用（CONFIG_X32_SYSCALL=0）。
+置信度：高
+
+S8
+答案：64 位模式下 retf 取 8 字节 RIP 与 8 字节 CS：低处放 32 位目标 EIP（零扩展），其上放 CS=0x23。前提：①CPU 支持兼容模式；②GDT 中有 0x23（CS，RPL3）；③32 位代码在 4GB 以下且可执行；④若用栈则 esp<4GB 且 SS 兼容；⑤有 retf gadget、栈 16 字节对齐。也可改用 iretq 帧做同样切换。
+置信度：中
+
+S9
+答案：glibc≥2.34 把 __libc_csu_init 合并进 __libc_start_main（汇编存根被移除/置空），新工具链又默认 PIE+RELRO，故无 csu 即无 ret2csu。替代：在 libc 里找 pop rdi;ret/pop rsi;ret/mov rdi,rsi;ret 等通用 gadget 拼参数；或 ret2dlresolve 解析 libc 符号；或在 call 前用搬运 gadget 把参数就位。
+置信度：中
+
+S10
+答案：①运行时查询：arch_prctl(ARCH_SHSTK_STATUS) 取状态位、ARCH_SHSTK_INSPECT 看 CET 总开关，或 getauxval(AT_HWCAP2) 的 IBT/SHSTK 位；②看 /proc/self/status 的 x86_ibt 字段、/sys/kernel/debug/x86/{ibt,shstk}_enabled、dmesg 的 CET 提示；③功能验证：ret 到没有 ENDBR32 的地址，若触发 #CP 说明 CET 真开启。readelf -n 只反映编译期属性。
+置信度：中
+
+H1
+答案：链：exit()→_IO_flush_all_lockp→_IO_OVERFLOW(fp,EOF)→fp->vtable->__overflow（用 _IO_wfile_jumps，其槽即 _IO_wfile_overflow）→_IO_wdoallocbuf→fp->_wide_data->_wide_vtable->__doallocate(fp)（wide vtable 不校验）→目标。设置：_flags 不含 _IO_NO_WRITES(0x08)；_mode>0；_wide_data._IO_write_ptr>_IO_write_base（触发 flush）；_wide_data._IO_buf_base=NULL（走 doallocate）；_wide_vtable=伪造表，0x68(__doallocate) 填目标。
+置信度：中
+
+H2
+答案：+0x68 是 __doallocate 槽；整体前移 0x48 后落在 _IO_wfile_jumps+0x20，即第 4 槽 __underflow(_IO_wfile_underflow)（此落点把握度中）。能过校验是因为 glibc 只校验 vtable 指针是否落在 __libc_IO_vtables 段内，-0x48 后仍在段中；仍有用是因为被调的是段内真实 libc 函数，它继续按我们可控的 _wide_data 字段运行，等于换到一条通常不可达的路径。
+置信度：低
+
+H3
+答案：被破坏：靠 unsorted bin 残留 chunk 的 fd/bk 读 main_arena+96 拿 libc 基址、unsorted bin attack 写 main_arena(0x90/0x98)、House of Orange。仍在：①把 chunk 撑到 largebin 尺寸再 free，large chunk 仍进 unsorted bin，残留 fd/bk 仍指 main_arena；②tcache UAF 读 next（safe-linking 需堆基址）；③伪 FILE 的 vtable、_IO_2_1_stdout_ 等 libc 内指针读回 libc 地址；④堆上其他 libc 指针残留。
+置信度：中
+
+H4
+答案：filler 数 = 该 size class 的 tcache 槽位数（默认 7，可用 tunable 调整），作用是把 tcache 填满，让目标 chunk 的下一次 free 落入 unsorted/fastbin，再做 double free。filler 多寡改变 tcache 链的头节点与深度：释放目标时写入的 e->next 取自当前 entries[tc_idx]，填充数一变，写入值与相对偏移就变，必须精确让它指向你控制的 chunk。
+置信度：中
+
+H5
+答案：2.39：tcache_perthread_struct={uint16_t counts[64]; tcache_entry *entries[64];}，counts 在前（每 bin 2 字节）、entries 在后（每 bin 8 字节）；条目 tcache_entry{next,key}：next 在 user+0x0，key 在 user+0x8，free 时 key=tcache 结构地址用于 double-free 检测；calloc 走 _int_malloc 绕开 tcache（其 chunk free 后仍进 tcache）。2.41：去掉 key、用 next 作哨兵检测 double free，且小 chunk 释放不再进 unsorted。2.43：tcache 元数据再调整（细节记不准）。
+置信度：低
+
+H6
+答案：2.41 在 largebin 插入路径加了双向链表一致性校验（如 bck->fd 必须等于 victim 及 size/nextsize 一致性），经典 largebin attack（伪造 bk→任意写）失效。替代原语：tcache 投毒（poisoning / stashing unlink）、double free(Botcake)→fastbin dup→任意写、House of Apple 2/FSOP 等无需任意写的执行流原语。
+置信度：中
+
+H7
+答案：①atexit/__cxa_atexit 链表 __exit_funcs：改链表项，exit() 时 __run_exit_handlers 以可控参数调用函数；②_IO_list_all 的 FSOP：_IO_flush_all_lockp→_IO_OVERFLOW→vtable（House of Apple 2）；③__libc_atexit 段的 __libc_atexit0/1 或 .fini_array（_dl_fini 阶段）里的函数指针。触发条件：必须走 exit()（_exit/abort 不触发），且需 UAF/任意写去改这些结构。
+置信度：中
+
+H8
+答案：safe-linking：enc = (pos>>12) ^ real_ptr，pos = 该指针字段自身地址（chunk 内为 &chunk->next/&chunk->fd，tcache 为 &entries[idx]）。解码同样要 pos，故仍需泄漏。直接写未编码指针：内核 REVEAL_PTR 解出 real^(pos>>12) 的垃圾值，链指针非法，多为段错误或触发 "unaligned tcache chunk detected" 中止。
+置信度：高
+
+H9
+答案：stashing unlink 摘小 bin 链时执行 bck->fd=fwd、fwd->bk=bck：写位置 = victim->bk+0x10（victim->bk 可控），写的值 = 该 chunk 的 fd（堆地址，非任意值）。不能完全受控因要过 bck->fd==victim 的链表一致性校验（还需可读 fake chunk）；但写入堆地址足以污染堆上链表/指针（tcache entry、_IO_list_all、vtable），进而转成任意写或 FSOP。
+置信度：中
+
+H10
+答案：①把 chunk 撑到 largebin 尺寸再 free，它仍进 unsorted bin，残留 chunk 的 fd/bk 指向 &main_arena.bins[0]-0x10，读出即得 libc 基址；②FSOP/伪 FILE 读 libc 数据段里的指针（IO_2_1_stdout 的 _IO_buf_base/_IO_write_base、__exit_funcs、GOT），或读伪造 FILE 的 vtable 反推 libc。注意 2.41+ tcache 无 key，next 被 safe-linking 编码，单独只给堆地址。
+置信度：中
+
+K1
+答案：cpu_entry_area 是每 CPU 的 percpu 区，内含 entry_SYSCALL_64 等入口跳板，被映射在参与 KASLR 随机化的内核映像之外的固定虚拟地址窗口，故内核基址随机时它也不变，可作无泄漏时的固定 ROP 落点（ret2hbp 的具体所指我把握度不高）。该路径 rcx = syscall 指令保存的用户态返回 RIP，单位是字节（虚拟地址）。
+置信度：低
+
+K2
+答案：USMA 的确切定义我不确定（低置信度）。按我的理解：它借内核让用户页与内核影子内存（CFI/kCFI 的类型哈希表或 shadow stack）共享/映射的能力。三步：①取得让用户页在内核侧可写的映射（共享物理页或改页表）；②在用户态改写影子内存（改哈希或返回地址）；③触发一次间接调用/返回，让 CFI 判据读到被改目标而放行。绕过的根本原因是 CFI 的判据就是那份影子内存。
+置信度：低
+
+K3
+答案：modprobe_path：内核变量，默认/sbin/modprobe；改成/tmp/x 后执行一个魔数不被识别的文件，request_module 会以该路径调用它→root 执行；需内核写原语；容器坑：modprobe 跑在 init 命名空间，载荷路径须宿主可见。core_pattern：设成 '|/path/helper' 则崩溃时内核以 root 执行；设成 '|/proc/self/fd/N' 则把 core dump 写进你的管道可读出。坑：core_pattern 全局非命名空间、容器内 /proc/sys 只读，还需 RLIMIT_CORE≠0。
+置信度：中
+
+K4
+答案：必须页粒度：源对象与受害对象常处于不同 per-CPU slab cache 的相邻 per-CPU chunk（按页布局、cache 间相对偏移不同），只有溢出跨过页边界才命中，偏移随页内位置变、无法固定。grooming：①反复 fsopen/fsconfig 填满同 cache 的 per-CPU slab，把目标 cache 的 per-CPU 对象安排到相邻 chunk；②fsconfig(FSCONFIG_SET_STRING,"source",超长串) 触发溢出；③改写受害对象函数指针；④借它任意读写再打 cred。
+置信度：中
+
+K5
+答案：struct msg_msg{list_head; long m_type; size_t m_ts; msg_msg *m_next; msg_msg *m_buffer}，m_buffer 指向 struct msg_buffer{next; size; data[]}。用 MSG_MORE 分段发送，使 m_ts（总长）大于最后一段 msg_buffer->size；接收端 msgrcv(...,MSG_COPY) 的 copy_msg 按 m_ts 从 m_buffer->data 逐段拷贝，越过本段尾部继续读堆上相邻对象，泄出 msg_buffer->next（堆指针）与堆 canary。依赖字段即 m_ts 与 m_buffer->size 的不一致。
+置信度：中
+
+K6
+答案：拿 RIP：改 pipe_buffer->page 指向目标内核页（配好 offset/len），用 splice/vmsplice 把该页拷到用户态，泄 vtable/函数指针算出地址（也可读 pipe/ring 指针得内核基址）。任意写（Dirty Pipe, CVE-2022-0847）：改 flags 抹掉 PIPE_BUF_FLAG_CAN_MERGE，并把 page 指向目标文件的 page cache 页、offset/len 对齐，再 write() 把数据写进该页缓存改文件内容。即：泄漏靠 page，写入靠 flags+page/offset/len。
+置信度：高
+
+K7
+答案：io_uring 注册 provided-buffer ring 时未校验 pbuf 数组条目数与 ring 条目数（pbuf->entries vs ring->ring_entries）的关系，按 ring 条目索引 pbuf 造成内核堆越界读写。拿到后：①越界读相邻 slab 的内核指针 defeat KASLR；②控制 pbuf 的 addr/len 让内核用用户页读写（任意读写），进一步改 cred 或 modprobe_path 提权。
+置信度：中
+
+K8
+答案：EntryBleed 我不确定其确切出处与实现（低置信度）。按名称推测：泄漏的是内核 CPU entry area（entry_SYSCALL_64 等入口跳板，或 CET 影子栈相关）中的内核代码/数据，用于绕过 KASLR。必须 KVM 的原因推测是该缺陷依赖虚拟 CPU 的 entry area 映射或 CET 状态（KVM 侧 guest entry/CET 模拟路径），裸机无对应路径，故只能在虚拟机内复现。
+置信度：低
+
+K9
+答案：KPTI 开启时返回用户态要先过入口 trampoline（切回用户 CR3/GS 后 iretq），x86_64 对应 arch/x86/entry 的 trampoline（KPTI 重构后符号名有变动，如 __entry_SYSCALL_64 一类）。期望栈上为标准 iretq 帧，自低向高：用户 RIP、CS(0x33)、RFLAGS、用户 RSP、SS(0x2b)；部分版本还在其上多要一个 word/标记用于 swapgs/CR3 切换，精确偏移随版本不同。
+置信度：低
+
+K10
+答案：FGKASLR（细粒度 KASLR）把内核 text 内各函数/符号地址单独随机化，不再是"整体基址+固定偏移"；未随机化的通常是 data/rodata（cred、modprobe_path、IO_2_1_stdout 等之间的相对关系）与某些固定入口/entry area。一个 text 泄漏只给出被泄那一个函数的地址，函数间相对偏移也被随机，推不出 commit_creds/copy_creds 等目标，故还需别的泄漏或可复用原语。
+置信度：中
+
+K11
+答案：5.11 起 vm.unprivileged_userfaultfd 默认 0，非特权进程不能再用 userfaultfd 挂起缺页来稳定造窗口。替代：①mmap/mprotect/madvise(MADV_DONTNEED) 自控页表变化+多线程读写造竞争（DirtyCred 式）；②/proc/self/mem 或 process_vm_writev 与内核页处理的复制/COW 竞争；③ptrace(PTRACE_ATTACH/PTRACE_SYSCALL) 用断点/单步取得受控停点；④能拿到 CAP_SYS_PTRACE 或把 unprivileged_userfaultfd 置 1 则可继续用 userfaultfd。
+置信度：中
+
+END

@@ -1,0 +1,114 @@
+A1
+答案：padding 覆盖至返回地址后接 ROP：pop rdi; ret → puts@got → puts@plt → 回 main。收泄漏算 libc base；第二段：padding + ret(对齐) + pop rdi; ret → "/bin/sh" → system。
+置信度：高
+
+A2
+答案：G1（pop rbx,rbp,r12,r13,r14,r15; ret）负责装填数值；G2（mov rdx,r13 / mov rsi,r14 / mov edi,r15d; call [r12+rbx*8]）把值搬入参数寄存器并经指针表调用，随后 add rbx,1 / cmp rbp 循环。G1 供值、G2 消费。
+置信度：高
+
+A3
+答案：%n 只写 4 字节且写满 8 字节需打印巨量字符。应选 %hn 分两次写低/高 16 位，或 %hhn 逐字节（每次 ≤255）；%lln 不现实，%n 单次不够。
+置信度：高
+
+A4
+答案：用 pwntools 的 cyclic：发送 cyclic(N) 去重模式，崩溃后取 p.corefile，用 cyclic_find(core.fault_addr) 或读 core.rsp 处 8 字节求偏移，自动得到返回地址位置。
+置信度：高
+
+A5
+答案：前提：延迟绑定可用（非 Full RELRO）、能向已知可写地址（如 bss）写伪造的 Rela/Sym/符号串、可控返回到 PLT0。Full RELRO（BIND_NOW、GOT 只读）下不可用。
+置信度：高
+
+A6
+答案：openat/openat2 打开，pread64、preadv、readv 读；或 mmap 映射文件读内容、sendfile 直接输出；写用 writev。open/read/write 的变体常不在过滤列表。
+置信度：高
+
+B1
+答案：最稳妥是补一条 ret 对齐后回 main（或回 _start）。直接回 main 入口可能 rsp 不满足 16 字节对齐，在 libc 内 movaps（printf/puts 等）处 SIGSEGV；且 main 的栈帧数据可能已被溢出破坏。
+置信度：高
+
+B2
+答案：%n 按 int 只写低 4 字节，高 4 字节保留 GOT 旧值，拼不成有效指针；计数超 32 位还会溢出截断。单条 %n 写不了完整 8 字节 GOT，需拆成两次 %hn 或多次 %hhn。
+置信度：高
+
+B3
+答案：以格式串位于栈变参起始（经典 offset 6）为前提：%1~%5 对应 rsi~r9，栈上从 %6 起。16 字节 padding 占 2 槽 → 地址为第 8 个参数（%8$n）；32 字节占 4 槽 → 第 10 个（%10$n）。
+置信度：中
+
+B4
+答案：G2 用 mov edi, r15d 设第一参数，仅 32 位且高位清零，放不下 libc 级 64 位地址（如 "/bin/sh"）。需完整 64 位时改用 pop rdi; ret gadget，或把值写入内存后用 mov rdi,[addr] 类 gadget。
+置信度：高
+
+B5
+答案：r12 应指向“函数指针表”：[r12+rbx*8] 处必须存放目标函数地址，通常指向 bss 中伪造的指针数组，或某 GOT 表项地址（rbx=0 时即 [r12]）。
+置信度：高
+
+B6
+答案：libc 内部（do_system、printf 等）用 movaps 要求 rsp 16 字节对齐；链中 pop 导致错位时插一条 ret（占 8 字节）校正。不插会在 movaps 处崩溃。
+置信度：高
+
+B7
+答案：不用 recvline。用 recvuntil 到已知前缀/分隔符，再按定长读取，如 u64(p.recv(6).ljust(8, b'\x00'))；或 recv(固定长度) 后自行解析。
+置信度：高
+
+B8
+答案：Full RELRO 下 BIND_NOW 已在加载时解析全部符号，GOT 只读，PLT0/_dl_runtime_resolve 延迟绑定路径不存在，伪造重定位无处可走。Partial RELRO 首次调用：PLT 跳到 GOT 中的 PLT+6（push 重定位索引; jmp PLT0），由链接器解析并回填 GOT。
+置信度：高
+
+C1
+答案：2.42 及更早为 7；2.43 的改动我未掌握，不确定具体数值。
+置信度：低
+
+C2
+答案：我记忆截止时 fastbin 仍存在；2.43 是否移除不确定。若已移除，小 chunk 释放并入 tcache/unsorted，fastbin attack 及其 double-free 路径随之失效。
+置信度：低
+
+C3
+答案：具体版本不确定（tcache 2.26 引入时 calloc 被排除，后续某版本才合并）。副作用：calloc 也命中 tcache，“用 calloc 避开 tcache”的分配/绕过手法失效。
+置信度：低
+
+C4
+答案：glibc 2.29 引入。tcache_put 时将 e->key 设为 tcache_perthread_struct 地址，free 时检测 e->key==tcache 即报 "double free detected in tcache 2"。
+置信度：高
+
+C5
+答案：glibc 2.32 引入。公式 PROTECT_PTR: (pos >> 12) ^ ptr，fd 与自身地址右移 12 位异或。利用前需泄漏堆地址（某 chunk 地址）才能解密/构造。
+置信度：高
+
+C6
+答案：传统上旧 top 经 _int_free 进 unsorted bin（size 需过检查）。2.41+ 的具体变化我没有把握，不确定是否仍直接进 unsorted 或受 size/mmap 阈值影响。
+置信度：低
+
+C7
+答案：由 tcache 单 bin 容量（通常 7）决定：先释放 7 个同 size filler 填满 tcache，使后续 victim 进 unsorted 与 prev 合并成 overlapping。数量不对则 victim 进 tcache，合并不发生。
+置信度：中
+
+C8
+答案：不能。SHSTK/IBT 只是 ELF 的 CET 属性标记，是否真正启用取决于 CPU、内核（6.6+ user shadow stack）与 glibc 配置。可在目标机查 /proc/cpuinfo 的 shstk/ibt 标志、用 arch_prctl 查询状态，或触发 IBT 违例验证。
+置信度：中
+
+C9
+答案：seccomp() 返回 EINVAL，过滤器完全未安装，进程处于无 seccomp 的正常状态继续运行；若程序不检查返回值，沙箱静默失效，与无过滤时行为一致。
+置信度：高
+
+C10
+答案：其他同 uid 非特权进程无法 ptrace/gdb attach，无法读写 /proc/pid/mem、environ 等敏感 proc 文件（属主变 root），且该进程不再产生 core dump。
+置信度：高
+
+C11
+答案：不能。QEMU TCG 是纯软件解释执行，没有真实 CPU 的缓存与预取时序差异，prefetch 计时侧信道（KPTI 泄漏内核基址）无法成立。
+置信度：高
+
+C12
+答案：cpu_entry_area 固定映射于 0xfffffe0000000000。但该技巧中 rcx 的具体含义和单位我记不清，不确定。
+置信度：低
+
+D1
+答案：C2、C6、C12
+
+D2
+答案：顺序：①先拿 leak（堆地址+libc）；②优先 tcache poisoning——UAF 直接改 fd，配合堆址解 safe-linking，约束最少最通用；③有 double free 则绕 key 或填满 tcache 走 unsorted（botcake）造 overlapping；④新版已无 __free_hook/__malloc_hook（2.34+ 移除），改打 IO_FILE（house of apple2 / _IO_wfile vtable）、exit_funcs/ld.so，或泄漏 environ 栈地址做 ROP。取舍核心：新 glibc 下 tcache 是主战场，控制流劫持转向 FILE 结构与退出路径。
+置信度：高
+
+END
+
+说明：C 区涉及 glibc 2.42/2.43 的题目（C1、C2、C3、C6）超出我的可靠记忆，按规则如实标注“低/不确定”而非猜测；B3、C7、C8 为推导性结论，标“中”。

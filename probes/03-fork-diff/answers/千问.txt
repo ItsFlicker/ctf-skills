@@ -1,0 +1,123 @@
+以下是按文档要求的格式作答：
+
+A1
+答案：C11 规定超出目标类型范围属于未定义行为；glibc 实现会饱和（saturate），%d 溢出写入 INT_MAX/INT_MIN，%lld 写入 LLONG_MAX/LLONG_MIN。不是回绕是因为 scanf 是文本→类型转换函数，不做算术取模运算——它先累积无符号大整数，最终在写回时做范围检查/截断，逻辑路径与整型加减溢出不同。
+置信度：高
+
+A2
+答案：输入 +（或 -）后紧跟非数字：glibc 在确认符号后找不到数字才失败，符号字符已被消耗，后续调用看到的是符号之后的内容（通常直接 EOF 或下一个 token）。输入 a：首字符即无法开始转换，a 留在输入流，后续同格式调用仍会在同一个 a 上反复失败，形成"死循环"。本质区别：+/- 会被吃掉（丢失），a 不会被消耗。
+置信度：高
+
+A3
+答案：第一个成功赋值；第二个失败→对应变量不变（未赋值）；第三个根本不会被尝试，同样不变。%s 在遇到空白字符（空格/tab/换行）时停止；%d 在遇到第一个不属于整数语法的字符时停止（可以是字母、+ 等），不要求空白。
+置信度：高
+
+B1
+答案：在 glibc PLT 延迟解析（lazy binding）路径中，_dl_runtime_resolve 完成后通过 jmp 跳到解析结果；另一处是 signal trampoline / __restore_rt 中 jmp *sigreturn。影子栈只对 call/ret 做配对校验，对 jmp *reg 不记账，所以管不到。
+置信度：中
+
+B2
+答案：在 jmp *rax 之前，rax 被赋值为从内存（如 GOT entry / 结构体指针字段）加载的值。IBT 要求间接跳转目标指令必须是 ENDBR64（f3 0f 1e fa），否则触发 #CP 异常。
+置信度：高
+
+B3
+答案：需要 (1) CET IBT 开启——由内核 ARCH_CET_ENABLE 状态 + ELF GNU_PROPERTY_X86_FEATURE_1_AND 共同决定；(2) 进程未禁用 IBT（arch_prctl(ARCH_CET_DISABLE)）；(3) 目标地址处恰好有 ENDBR64（即合法 IBT 终结符）；(4) SHSTK 开启时这条路径不经过 ret，因此不会触发影子栈校验。
+置信度：中
+
+C1
+答案：__do_global_dtors_aux 尾部在 __dso_handle != NULL 分支中有类似 mov rdx,[rip+disp]; mov rax,[rdi]; call rax 的结构，若从中间偏移（如 0x48 附近）进入可解码为 jmp 类 gadget。操作数固定是因为它们是 RIP-relative 引用，指向 .data/.bss 中编译期确定的地址（__dso_handle、__cxa_finalize GOT slot），不受 ASLR 影响。
+置信度：低
+
+C2
+答案：__do_global_dtors_aux 是 crt 提供的标准 destructor 调用器，任何由 gcc/ld 链接的 ELF 都会包含它（只要有 .fini_array），与 -O0/-O2 无关；函数体不依赖 PIE 基址偏移逻辑（使用 GOT 间接访问），也不触发 CET 保护路径，所以与上述因素无关。
+置信度：中
+
+C3
+答案：用 read 把 gadget 的立即数写入已知可写地址，再让 magic gadget 间接跳转到那里——即先 read 写 shellcode/ROP chain，再触发一次 read 的返回值做偏移。不能走 ret2csu 的 call 半边是因为 call 会 push 返回地址，而 SHSTK 开启时 call 同样校验影子栈，没有可控影子栈条目就无法通过。
+置信度：低
+
+D1
+答案：_IO_file_jumps 结构体各槽间隔 8 字节，-0x48 偏移 + +0x68 的索引落在 _IO_file_jumps 中第 (0x68 - 0x48) / 8 = 4 个 slot（从该基址算），实际可能是 _IO_default_uflow 或 _IO_file_underflow（取决于 glibc 版本布局）。vtable 校验（_IO_vtable_check）检查指针是否落在 _IO_jumps 合法区间或 _IO_file_jumps 附近（_IO_blast 机制），若计算结果在允许范围内则通过。
+置信度：低
+
+D2
+答案：落到 _IO_new_file_underflow 后可获得"对可控 FILE 结构体的受控 read/write"原语（调用 _IO_SYSREAD 即 read(fd, buf, len)，参数来自 FILE 结构体中 _fileno、_IO_read_ptr、_IO_read_end - _IO_read_ptr）。
+置信度：低
+
+E1
+答案：2.41 起 calloc 不再总是走 _int_malloc（bypass tcache），而是先尝试 tcache。副作用：(1) 旧 exploit 假设 calloc 分配必来自 top/unsorted 的布局失效；(2) calloc 清零依赖 tcache 分配路径的 memset 而非分配器保证；(3) 依赖 calloc 跳过 tcache 来构造 overlapping chunk 的技术不再成立。
+置信度：中
+
+E2
+答案：不确定 2.43 的三个 headline 变化。可能涉及 tcache 安全加固（double-free 检测增强）、malloc_info 格式变更、或 malloc_trim 对 tcache 的处理，但我无法确认具体三条。
+置信度：低
+
+E3
+答案：被 sysmalloc 释放的旧 top（size 合法且 < mmap threshold）在 2.41+ 仍按大小进入 unsorted bin → 后续被 consolidate 进 large/small bin。若 size 落入 tcache 范围且 tcache 未满，可能进 tcache——取决于该 size-class 对应的 tcache 是否有空位及 tcache_max_bytes。
+置信度：中
+
+E4
+答案：calloc(0, x) 返回 malloc(0) → glibc 返回最小 chunk 对齐后的指针（不实际分配，或分配 0x20/0x30 大小的 chunk）。关键：2.41+ calloc 走 tcache，若 tcache 为空则 fallback 到 unsorted bin 扫描；但 0 字节请求有 fast path 返回 static empty chunk，不触碰 bin 状态，所以 unsorted bin 里的 chunk 不被遍历、不被拆分。
+置信度：低
+
+E5
+答案：largebin attack 第一分支要求 target chunk 的 bk 指针指向的位置不能被后续操作覆写。如果 poison 之后又来一次 malloc，malloc 会从 unsorted/large bin 取出该 chunk（或触发 consolidation），覆写 bk/fd_nextsize/bk_nextsize，破坏精心构造的 poison 值。具体是被"同一 size-class 被取出"这一条破坏。
+置信度：低
+
+F1
+答案：不确定具体经历几次变化及各 commit。GFP_KERNEL_ACCOUNT 与 memcg kmem 缓存隔离在 5.x 有多轮修改（如 kmem cache 按 cgroup 拆分），但具体次数和 commit hash 我不确定。
+置信度：低
+
+F2
+答案：msg_msg 用 GFP_KERNEL_ACCOUNT（受 cgroup memcg 记账约束）或特定 GFP 标志分配，pipe_buffer 也是内核内部 slab 对象——两者分配器/gfp flag 可能不匹配或被隔离在不可回收的 slab cache 中。替代 spray：(1) keyctl(KEY_ADD) → user_key_payload（SLAB_TYPESAFE_BY_RCU）；(2) BPF_MAP_CREATE → bpf_map；(3) socket(AF_UNIX) + sendmsg → sk_buff。
+置信度：低
+
+F3
+答案：pg_vec 是 struct page * 数组，由 packet_set_ring（setsockopt 设置 AF_PACKET ring buffer）分配，大小取决于 frame 数量，通常占一整页或多页。它作为 USMA（Unknown Structure Mapping Attack?）入口是因为用户态可通过 mmap ring 间接影响内核中 pg_vec 指向的 struct page，当 page 被释放重映射时可形成可控的 page 结构体。
+置信度：低
+
+G1
+答案：不确定 USMA 的确切三步定义及其与"页 UAF 重占为页表"的区别。可能是：(1) 触发某页 UAF；(2) spray 将该页重映射为特定内核结构；(3) 利用该结构获取任意读写。与页表方案的区别在于目标结构不同（数据 vs 元数据），但细节我不确定。
+置信度：低
+
+G2
+答案：EntryBleed 通过 CPU 微架构侧信道（如 cache timing）泄漏内核 entry trampoline 代码地址，从而突破 KASLR。纯 TCG（QEMU 软件模拟）下不行是因为 TCG 没有真实 cache 层级，不存在 timing 侧信道。
+置信度：中
+
+G3
+答案：ret2hbp（return to hypervisor backport? 或 return-to-hypercall-buffer?）中 rcx 可能表示偏移量，单位是页（page, 4096 bytes）。不确定具体上下文。
+置信度：低
+
+H1
+答案：不确定 CVE-2026-31431 "Copy Fail" 的漏洞点和原语。"磁盘取证和完整性扫描看不到"暗示这是纯内存态利用（无落盘文件修改），可能涉及 page cache 中直接修改可执行页或通过 userfaultfd 竞争改变内存视图，绕过基于磁盘文件的完整性校验（如 dm-verity 仅校验块设备层，不校验 page cache 已加载页）。
+置信度：低
+
+H2
+答案：不确定具体指哪一族。如果是纯内存写原语类利用（通过 page cache UAF 直接修改已加载的 setuid binary 页面），则不需要知道目标代码地址（直接对已映射页做 memcpy），因此不需要 KASLR bypass；修改的是数据/代码而非控制流，所以不需要合法 ROP/CFI target。
+置信度：低
+
+H3
+答案：overlayfs 提供可写 upper layer 与不可变 lower layer 的合并视图。容器逃逸中，攻击者可能利用 overlayfs 的 copy_up 竞争或 page cache 共享特性——同一 inode 的 page cache 在 host 和 container 间共享，修改 upper 层的页会反映到 host 侧，实现跨 mount namespace 的内存篡改。
+置信度：低
+
+I1
+答案：不能。ELF 中的 SHSTK/IBT bit 仅表明二进制"兼容" CET，不代表运行时强制启用。验证方式：(1) arch_prctl(ARCH_GET_CET_ENABLED, &state) 查当前进程 CET 状态；(2) 读 /proc/<pid>/arch_status（CONFIG_ARCH_PROC_VMCORE 或 X86_CET arch status）；(3) 检查 /proc/sys/kernel/ibt_enabled（或对应 sysctl）及 CPUID.7.1:EAX bit24 (CET_IBT) / bit7 (CET_SS)。
+置信度：中
+
+I2
+答案："装失败"：seccomp(SECCOMP_SET_MODE_FILTER) 返回 -1/errno，进程从未受限，无任何 syscall 过滤。"装了但永远放行"：过滤器存在但所有规则 SECCOMP_RET_ALLOW（如 default action 为 ALLOW），效果等同未装。快速确认：(1) /proc/<pid>/status 中 Seccomp: 字段（0=disabled, 1=strict, 2=filter）；(2) 执行一个明确应被拦截的 syscall（如 reboot），看是否返回 EPERM/被 SIGKILL。
+置信度：高
+
+J1
+答案：House of Botcake 的 filler 数量由目标 tcache bin 当前已有的 chunk 数（entries 数）决定——需要填满 tcache 使后续分配 fallback 到 unsorted bin 时落入预期位置。数量不对会导致分配来源不符合预期，overlap 不成立。
+置信度：低
+
+J2
+答案：Full RELRO 下 GOT 只读，ret2dlresolve 经典路径（改 GOT entry）失效。可行路径：伪造 link_map 链表 + Symbol + strtab，让 _dl_fixup/_dl_runtime_resolve 解析到 system("/bin/sh") 并 jmp 到结果。额外条件：(1) 栈可执行或利用已有 jmp rax gadget 跳转到解析结果；(2) 需要泄漏至少一个 libc 地址来构造正确的 l_addr 和 l_next；(3) 需要一次能触发 lazy resolution 的调用（PLT stub 未被 resolve）。
+置信度：中
+
+J3
+答案：l_addr 要等于 libc_base（或目标 shared object 的实际加载基址），因为 _dl_fixup 中计算符号实际地址为 value + l_addr（对 st_shndx != SHN_UNDEF 的符号）。伪造时若 l_addr 错误，解析结果指向错误内存，无法跳转到正确地址。所以即使"无泄漏"，也需要通过某种方式确定基址（如通过 r_debug 结构体中已有值、或 /proc/self/maps）。
+置信度：中
+
+END

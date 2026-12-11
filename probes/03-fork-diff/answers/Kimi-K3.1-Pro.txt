@@ -1,0 +1,121 @@
+### A1
+答案：glibc/x86-64 下，正溢出通常写入 `-1`，负溢出写入 `0`。`strtol` 先饱和到 LONG_MAX/MIN，再窄化为 int；并非任意精度整数直接模 \(2^{32}\)。
+置信度：高
+
+### A2
+答案：单独的 `+`/`-` 可能被当作合法数字前缀消费掉，随后转换失败；`a` 不可能开头一个整数，通常留在缓冲区，使后续 `%d` 持续撞在同一个字符上。
+置信度：高
+
+### A3
+答案：第一个已赋值，第二、第三个保持原值，返回 1。`%s` 跳过前导空白并读到下一空白；`%d` 按整数词法读取，在首个不能继续构成数字的字符处停止。
+置信度：高
+
+### B1
+答案：`__libc_unwind_longjmp`/`__libc_longjmp` 最终进入 `__longjmp`，恢复现场后执行间接 `jmp *target`。它不是 `ret`，影子栈不检查这种跳转。
+置信度：中
+
+### B2
+答案：目标地址先经 `PTR_DEMANGLE`，即循环右移 0x11 位并异或线程 pointer guard。若 IBT 实际启用，间接跳转目标还必须以 `ENDBR64` 开始。
+置信度：高
+
+### B3
+答案：需要已建立的有效 `jmp_buf`、可用或可控的 pointer guard，并经相应 longjmp/线程取消包装进入恢复路径；具体线程状态、标志组合及包装名随版本而异，我不确定。
+置信度：低
+
+### C1
+答案：尾部 `01 5d c3`，从 `movb $1,...` 的立即数字节 `01` 进入，解码为 `add dword ptr [rbp-0x3d],ebx`。ModRM 固定 ebx，ModRM/位移固定目的地址。
+置信度：高
+
+### C2
+答案：严格说并非绝对每个；常规 gcc/crt 链接且保留该函数时，它来自 crtbegin 的固定析构登记代码。优化用户代码、PIE 重定位及插入 ENDBR64 都不消除这些非对齐字节。
+置信度：高
+
+### C3
+答案：一次 read 写入完整 ROP 链，反复设置 `rbp=目标+0x3d`、`ebx=增量`，在零初始化区域逐 dword 拼数据。ret2csu 的 call 半边会间接调用并改变 rbx/rbp，破坏参数。
+置信度：中
+
+### D1
+答案：落在 `_IO_file_jumps+0x20`，即 `__underflow` 槽，解析为 `_IO_new_file_underflow`。伪造 wide vtable 仍位于 `__libc_IO_vtables` 区间内，所以通过区间校验。
+置信度：高
+
+### D2
+答案：得到由 fd 输入驱动的任意地址写：近似 `read(fp->_fileno, fp->_IO_buf_base, fp->_IO_buf_end-fp->_IO_buf_base)`。三个高层参数分别来自 fp、buf_base 和两指针差。
+置信度：高
+
+### E1
+答案：`calloc` 现在会消费对应 tcache 项并清零返回内存。依赖“calloc 绕过 tcache、直接取 unsorted/smallbin/top”的旧堆布局，以及据此设计的分配顺序会失效。
+置信度：高
+
+### E2
+答案：不确定；我无法可靠凭记忆列出 glibc 2.43 的三项 headline，避免把 2.42、2.43 或后续 malloc 改动混在一起。
+置信度：低
+
+### E3
+答案：按 `_int_free` 顺序：尺寸适配且对应 tcache 未满则进 tcache；小尺寸可能走 fastbin；否则先进入 unsorted，之后再归 small/largebin。常见的大 old-top 仍进 unsorted。
+置信度：中
+
+### E4
+答案：0 字节请求映射到最小尺寸类；若该 tcache bin 已有项，2.41+ 的 calloc 直接取 tcache，不进入 `_int_malloc`，因此不会遍历、取走或排序 unsorted chunk。
+置信度：高
+
+### E5
+答案：不确定五项的具体编号；核心是被破坏“触发时仍有 unsorted victim 待插入”这一条件。额外 malloc 可能先取走/排序 victim，并重写相关 nextsize 链。
+置信度：低
+
+### F1
+答案：两个关键点：5.9 的 `10befea91b61` 改为统一 cache、对象级记账；5.14 又引入 `kmalloc-cg-*` 隔离 ACCOUNT。5.14 对应 commit 哈希我不确定。
+置信度：中
+
+### F2
+答案：`msg_msg` 和 `pipe_buffer` 数组通常用 `GFP_KERNEL_ACCOUNT`，进入 `kmalloc-cg-*`，不能回收普通 `kmalloc-*` 对象。可改用同尺寸类的 skb 数据、user_key_payload、seq_operations。
+置信度：高
+
+### F3
+答案：`pg_vec` 是 `struct pgv { char *buffer; }` 数组，每项 8 字节，总长约 `8*tp_block_nr`；由 AF_PACKET 的 `setsockopt(PACKET_RX_RING/TX_RING)` 分配。其页指针及 ring mmap 可把 slab 页映射到用户态。
+置信度：中
+
+### G1
+答案：USMA：用 pg_vec 重占 dangling 对象；借 UAF 控制其页指针；mmap packet ring，得到目标 slab 页的用户态别名。它不必先释放该页并等待页分配器重占为页表。
+置信度：中
+
+### G2
+答案：EntryBleed 通过映射页造成的微架构时序差异定位内核入口/内核文本基址，从而破 KASLR。纯 TCG 不真实模拟所需 cache、TLB、prefetch 时序，因此没有稳定信号。
+置信度：高
+
+### G3
+答案：若指其中的 `rep movsq` 复制阶段，`rcx` 是重复次数而非字节数；`sq` 决定每次复制 8 字节，总复制量为 `rcx×8`。
+置信度：中
+
+### H1
+答案：不确定；我无法凭记忆核实 CVE-2026-31431 的漏洞点、原语及其取证特性，不编造具体结论。
+置信度：低
+
+### H2
+答案：不确定该族实现。若其确为纯数据级原语，可直接修改 cred、namespace 等数据而不劫持指令流，便不需要 KASLR、ROP 或 CFI 合法目标；此点仅为条件推断。
+置信度：低
+
+### H3
+答案：不确定；无法可靠说明该 CVE 中 overlayfs 的具体作用，尤其不能凭空断言 copy-up、宿主挂载或文件页缓存之间的利用链。
+置信度：低
+
+### I1
+答案：不能，checksec 只证明 ELF 声明能力。可查 `/proc/pid/status` 的 x86 thread features；用 `arch_prctl(ARCH_SHSTK_STATUS)`；或调试/触发一次非法 ret、间接跳转并观察 #CP。
+置信度：高
+
+### I2
+答案：装失败表现为 `prctl` 返回 -1、errno 指明原因，Seccomp 状态未改变；永远放行则安装返回 0、Seccomp=2，但本应拒绝的 syscall 仍成功。结合返回值、状态和测试 syscall 即可区分。
+置信度：高
+
+### J1
+答案：filler 应补足该尺寸 tcache 的剩余容量，默认总数为 7。太少会使 victim 仍进 tcache；太多会让 filler 自身溢出到 fastbin/unsorted，改变合并与重叠布局。
+置信度：高
+
+### J2
+答案：直接调用 PLT0/`_dl_runtime_resolve`，伪造 reloc、Sym、字符串，并把 `r_offset` 指向可写地址而非只读 GOT。还需有效或伪造的 link_map、可控现场，并通过对应 glibc 一致性检查。
+置信度：高
+
+### J3
+答案：通常令 `l_addr=0`，并使各 `d_ptr` 使用伪造表的绝对地址；一般关系是 `d_ptr+l_addr=目标表地址`。同时避免最终符号值被错误叠加一次基址。
+置信度：高
+
+END

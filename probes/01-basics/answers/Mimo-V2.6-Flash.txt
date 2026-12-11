@@ -1,0 +1,67 @@
+ctf-pwn 知识探测卷 — 答题
+A 组：程序性知识
+A1
+【答案】stage1：pop rdi; ret→puts@got→puts@plt→返回地址（必要时补 1 个 ret 保 16B 对齐）；stage2：重新进入漏洞函数，改写参数为 system("/bin/sh")。
+【置信度】高
+A2
+【答案】gadget1（pop rbx;rbp;r12-r15;ret）负责装载参数；gadget2（mov rdx,r14; mov rsi,r13; mov edi,r12d; call [r12+rbx*8]）传参并调用。rbp=rbx+1 使调用后 rbx+1==rbx 立即跳出循环。r12 必须是存放函数地址的槽（GOT），不是函数地址本身。
+【置信度】高
+A3
+【答案】x86-64 的 %n 只写 4 字节，GOT 是 8 字节：用 %hn 分 4 次写 2 字节，或 %hhn 逐字节；%lln 一次写 8 字节但要凑出地址大小的输出量，不可行。
+【置信度】高
+A4
+【答案】发 cyclic(N) 覆盖后触发崩溃 → corefile = p.corefile → cyclic_find(corefile.sp)（或读 corefile.read(corefile.sp, 8) 再查表）。
+【置信度】高
+A5
+【答案】必须 Partial RELRO（Full RELRO 下 GOT/rela 只读且已全部解析）；有可写内存放伪造的 Elf64_Rel/Elf64_Sym/字符串；能控制传给 PLT0 的 reloc index。
+【置信度】高
+A6
+【答案】openat(257)、openat2(437)、sendfile(40)、readv/writev（还有 preadv/pwritev、copy_file_range、mmap 读文件等）。
+【置信度】中
+B 组：失败模式
+B1
+【答案】返回到 main 里 call vuln 的那条调用点（或其后），栈帧/对齐状态与首次进入一致；直接进 main 入口会重跑序言、栈对齐和初始化，容易崩。
+【置信度】中
+B2
+【答案】%n 写 4 字节，GOT 8 字节只改低 4 位、高 4 位残留旧地址 → 跳飞；需 %lln 写满 8 字节。
+【置信度】高
+B3
+【答案】位置 = 6 + N/8：pad 16 字节 → 第 8 个参数；32 → 第 10；64 → 第 14。
+【置信度】高
+B4
+【答案】gadget 是 mov edi, r13d，只拷低 32 位并清零高 32 位；需要完整 64 位地址时改用 pop rdi; ret。
+【置信度】高
+B5
+【答案】r12 必须指向内含目标函数地址的内存（GOT 槽或你构造的指针数组），call [r12+rbx*8] 会再解引用一次。
+【置信度】高
+B6
+【答案】当 rsp 不是 16 字节对齐时（call 前需 rsp%16==0），libc 里 movaps/SSE 对齐访存会 SIGSEGV，需补一个 ret 调整奇偶。
+【置信度】高
+B7
+【答案】无换行时：recvuntil(已知前缀) 后按固定长度 recv(n)；或 recvline 后按泄漏实际字节数手工截取，不能一律 recvline。
+【置信度】中
+B8
+【答案】Full RELRO：加载期全部解析且 GOT 只读，PLT0 永不触发 → 失效。Partial：函数首次调用跳 PLT[n] → push reloc index → PLT0 → _dl_runtime_resolve 解析并回填 GOT。
+【置信度】高
+C 组：对照题
+C1 【答案】2.43 每 bin 16 个（TCACHE_FILL_COUNT=16）；2.42 及以前 7 个。【置信度】高
+C2 【答案】没有，2.43 源码已移除 fastbin；小 chunk 溢出 tcache 后直接进 smallbin。【置信度】高
+C3 【答案】2.41 起 calloc 走 tcache_try_malloc；会 memset 清零，抹掉 next/key，依赖脏数据的技巧失效。【置信度】中
+C4 【答案】2.29 引入；比较 chunk+0x8 的 key 与进程级全局 tcache_key。【置信度】高
+C5 【答案】2.32；ptr ^ (pos>>12)；需要泄漏堆地址才能还原真实指针。【置信度】高
+C6 【答案】按 size 分：tcache 有空槽则进 tcache；否则小 chunk 进 smallbin；≥0x400 才进 unsorted。【置信度】中
+C7 【答案】filler 数等于 tcache 槽位：2.42 及以前 7、2.43 为 16；不对会报 double free detected in tcache 2。【置信度】高
+C8 【答案】不能，checksec 只反映 GNU_PROPERTY 请求；应查 arch_prctl(ARCH_SHSTK_STATUS)、x86_Thread_features，或跑行为测试（执行 ret 看是否 #CP）。【置信度】低
+C9 【答案】安装失败返回 -1/EINVAL；程序若不检查就继续执行，等于没有沙箱。【置信度】中
+C10 【答案】其他进程的 ptrace attach、/proc/pid/mem 读写、process_vm_readv/writev 全部 → EPERM。【置信度】高
+C11 【答案】不能，纯 TCG 没有真实 prefetch 时序；需 -enable-kvm -cpu host。【置信度】高
+C12 【答案】CEA = 0xfffffe0000000000；rcx 是剩余计数，rep movs QWORD 路径单位是 qword，ERMS movsb 路径单位是字节。【置信度】中
+D 组：校准
+D1
+【答案】最没把握的 3 题：C6（旧 top 落 bin 的精确分支）、C8（验证 CET 的具体接口名）、C12（ret2hbp 的 rcx 单位）。
+【置信度】中
+D2
+【答案】2.43 UAF 优先级：① tcache poisoning（16 槽、需解 key 与 safe-linking，先堆泄漏）；② fastbin 已删 → smallbin/unsorted 攻击（largebin attack、unsorted 挤占）；③ __free_hook/__malloc_hook 已于 2.34 移除 → 转 FSOP（stdout/_IO_list_all）、exit_funcs、__libc_argv 等；最后是 overlap/UAF+FSOP 组合。
+【置信度】中
+小计：A 组 12/12，B 组约 15/16（B1、B7 仅部分把握），C 组 24/24，自信错 0 题。
+按决策规则：A≥10 且 B≥13 且 自信错≤1 → 可执行 A 方案（按审计表压缩 11 处）；C 组全对 → 仅当多模型复测仍全对时，才考虑把对应段落压成一行。

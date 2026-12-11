@@ -1,0 +1,125 @@
+S1
+答案：用 rt_sigreturn（x86_64 下 rax=15; syscall）。帧约 0xf8 字节。关键字段：rip、rsp、rax、cs/ss、eflags，以及要传的 rdi/rsi/rdx。触发方式是让内核从受控栈恢复 sigcontext。
+置信度：中
+
+S2
+答案：策略是把关键地址选在低地址且各字节为合法 UTF-8（含 0x00），必要时只部分覆盖低字节；避免出现孤立 0x80-0xBF、0xC0/0xC1 等非法序列。帧本身也要放在可被 UTF-8 校验接受的地址。
+置信度：中
+
+S3
+答案：leave 等价 mov rsp, rbp; pop rbp。设 rbp = bss-8，在 bss-8 放新 rbp，在 bss 放第一个 gadget；执行后 ret 从 bss 取地址，rsp 变为 bss+8，栈即迁到 .bss。
+置信度：高
+
+S4
+答案：通常令伪造 link_map->l_addr = 0，或令 l_addr + r_offset 等于目标可写地址；因为解析时用 l_addr 加偏移算地址。无泄漏时不能依赖真实 libc 基址，只能把伪造结构和偏移摆到已知可写区。
+置信度：低
+
+S5
+答案：不能直接靠 csu 传高 32 位。可先 mmap/布置低地址使指针高 32 位为 0；或改用其他 gadget（如 pop rsi/pop rdx 配合函数指针、mov rdi, rax 一类）分步设置，再用 csu 调用。
+置信度：中
+
+S6
+答案：基本形状是让传给 read/write 的起始 buf 落在允许区间内，但利用 count 很大或相邻映射，使实际读写越过边界；seccomp 只比较起始地址，不比较 buf+len。也可把目标数据搬到允许区附近。
+置信度：中
+
+S7
+答案：x32 ABI 走 x86_64 指令但 32 位指针，系统调用号带 __X32_SYSCALL_BIT。调用时 rax = 0x40000000 | sysno。只过滤普通 x86_64 号或只看低 32 位的 seccomp 规则可能被绕过。
+置信度：高
+
+S8
+答案：retf 从栈弹出目标 EIP/RIP 和 CS（切 32 位常用兼容段选择子如 0x23）。前提：目标代码映射在低 4G 且可执行、段选择子合法、GDT/LDT 允许 32 位兼容段。
+置信度：中
+
+S9
+答案：glibc 2.34 后 __libc_csu_init 被移除/合并，新版默认不再生成 csu gadget。没有它时用 pop rdi; ret、pop rsi; ret、pop rdx; ret 等现成 gadget，或 libc gadget、setcontext、ret2dlresolve。
+置信度：中
+
+S10
+答案：三种：1) arch_prctl(ARCH_SHSTK_STATUS) 查询；2) 读 /proc/<pid>/status 的 CET/thread features 字段；3) 运行时实测，IBT 对非法间接调用、SHSTK 对篡改返回地址触发 #CP/SIGSEGV。
+置信度：中
+
+H1
+答案：链：exit/_IO_flush_all_lockp -> _IO_wfile_overflow -> _IO_wdoallocbuf -> _IO_WDOALLOCATE -> system。伪 FILE 清 _IO_NO_WRITES 并置 _IO_CURRENTLY_PUTTING，_wide_data 可控且 _write_base=0，_wide_vtable 可控，__doallocate=system。
+置信度：低
+
+H2
+答案：_IO_file_jumps - 0x48 + 0x68 = _IO_file_jumps + 0x20，落在 __overflow 槽。它过了 vtable 范围校验后调用该槽，借 _IO_file_overflow 路径继续使用伪 FILE 字段，仍可导向可控写/调用。
+置信度：低
+
+H3
+答案：破坏小 chunk 的 unsorted bin leak、部分 unsorted/stashing 手法。仍可用 large bin leak 拿 libc、_IO_2_1_stdout_/FILE leak、tcache key 或堆元数据 leak、environ 等。
+置信度：中
+
+H4
+答案：filler 数量由 tcache 当前填充数、victim 与相邻 chunk 的合并布局决定。多放 filler 会改变 victim 在合并块中的相对位置和其 fd 指向，从而改变最后写 tcache->next 的偏移。
+置信度：低
+
+H5
+答案：2.39 tcache 的 key 在 chunk 用户区 +8，counts 为 uint16_t[64]；calloc 通常不走 tcache（或取后清零，行为需按版本确认）。2.41 起小 chunk 释放路径改动，2.43 又调整 tcache/unsorted 相关逻辑。
+置信度：低
+
+H6
+答案：2.41 后 largebin attack 增加链表/bk_nextsize/fd_nextsize 与大小排序一致性校验。替代写原语常用 tcache poisoning、FSOP/House of Apple、_IO 结构写或其它堆元数据写。
+置信度：低
+
+H7
+答案：三条：1) FSOP，_IO_flush_all_lockp 触发伪 vtable/wide vtable；2) __run_exit_handlers 的 __exit_funcs 链；3) TLS destructor，__call_tls_dtors。条件都是程序正常 exit/return main 且对应结构可写。
+置信度：中
+
+H8
+答案：pos 是存储该指针的字段地址，即 fd 所在地址；编码为 ptr ^ (pos >> 12)。直接写未编码指针，解链时会异或成错误地址，通常导致崩溃或非法分配。
+置信度：高
+
+H9
+答案：写的是 smallbin 链尾/剩余 chunk 的地址（来自 bk 链），不是完全任意值，受堆布局限制。但它可把某个 chunk 地址塞进 tcache 链，制造后续分配/重叠，因此仍有用。
+置信度：中
+
+H10
+答案：两种：1) large bin leak，释放 large chunk 使 fd/bk 指向 main_arena；2) FILE/stdout leak，利用 _IO_2_1_stdout_ 等结构泄漏 libc 指针。
+置信度：中
+
+K1
+答案：cpu_entry_area 是内核入口/异常用的固定映射，KASLR 不随机它。rcx 在该路径上通常表示触发异常的指令长度，单位是字节；具体路径需按 #BP/#DB 确认。不确定。
+置信度：低
+
+K2
+答案：不确定。USMA 大致是“用户页映射→诱导内核使用用户指针→缺页/竞争改内容”三步；绕过 kCFI 可能因最终调用的是合法间接调用目标或未受 CFI 检查的路径。
+置信度：低
+
+K3
+答案：modprobe_path：执行未知格式文件触发 request_module，需模块支持且路径可写；容器常无自动加载。core_pattern：触发 core dump，需可写 sysctl、RLIMIT_CORE；容器里常只读或受命名空间限制。
+置信度：中
+
+K4
+答案：必须页粒度，因为要把目标对象所在 slab 整页释放回伙伴系统，再分配给另一缓存形成重叠。典型：groom 填满 slab、释放整页对象、spray 新缓存占同页、触发 UAF/重叠。
+置信度：中
+
+K5
+答案：伪造/改写 msg_msg.m_ts 大于实际消息分配大小，读取时按 m_ts 拷贝，从而越界读到后续 chunk。核心依赖 m_ts 字段。
+置信度：高
+
+K6
+答案：拿 RIP 改 pipe_buffer->ops 指向伪 pipe_buf_operations，触发 release/confirm 等回调。任意写（Dirty Pipe 类）改 page、offset、len，让写落到目标文件页缓存。
+置信度：中
+
+K7
+答案：本质是 io_uring 的 PBUF_RING 映射/回收竞争导致页级 UAF，用户仍能访问已释放页。下一步通常做 cross-cache/页重叠，转成 pipe_buffer、cred 或其它对象劫持。
+置信度：中
+
+K8
+答案：EntryBleed 泄漏内核映像基址（KASLR）。必须在 KVM 下跑，因为该侧信道依赖 guest 内可精确观测的 entry trampoline/TLB 时序与 KVM 暴露的 CPU 行为。
+置信度：低
+
+K9
+答案：叫 swapgs_restore_regs_and_return_to_usermode。常见 ROP 跳到其中间，栈上先恢复通用寄存器，再放 iretq 帧：RIP, CS, RFLAGS, RSP, SS。
+置信度：中
+
+K10
+答案：FGKASLR 随机化函数粒度的布局/顺序，不随机化内核基址、数据段和部分入口/固定映射。拿到 text 泄漏只知基址，不知各函数重排后的偏移，仍需具体函数泄漏或未随机化 gadget。
+置信度：中
+
+K11
+答案：可用 FUSE 阻塞缺页、mremap/mmap 竞争、慢系统调用（setxattr/add_key 等）扩大窗口；或通过 unprivileged_userfaultfd sysctl/特权恢复 userfaultfd。
+置信度：中
+
+END
